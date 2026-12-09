@@ -48,9 +48,11 @@ test("initializer has durable once-only marker and does not reflag after owner p
   assert.equal((trigger.match(/operator_draft_pending = operator_draft_pending OR/g) ?? []).length, 4);
   assert.match(trigger, /NOT COALESCE\([\s\S]*?smart360\.draft_tenant[\s\S]*?false\)/);
   const onboarding = source("../lib/hostOnboarding.ts");
-  const submitAttribution = onboarding.indexOf("await attributePrivilegedHostDraft(tx, tenantId)");
-  assert.ok(submitAttribution > 0 && submitAttribution <
-    onboarding.indexOf("await applyCanonicalHostOnboardingPatch(tx, tenantId, data)", submitAttribution));
+  // Host submit no longer writes the guide; the operator's transfer does, so
+  // its draft changes are operator changes (flagged until publish).
+  assert.equal(onboarding.includes("applyCanonicalHostOnboardingPatch("), false);
+  const transfer = source("../lib/hostOnboardingTransfer.ts");
+  assert.equal(transfer.includes("attributePrivilegedHostDraft"), false);
   assert.ok(onboarding.indexOf("attributePrivilegedHostDraft(tx, round.tenantId)") <
     onboarding.indexOf("const mapped = await mapSubmission("));
 });

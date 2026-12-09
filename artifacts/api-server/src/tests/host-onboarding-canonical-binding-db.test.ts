@@ -25,6 +25,7 @@ import {
   saveHostOnboarding,
   submitHostOnboarding,
 } from "../lib/hostOnboarding";
+import { transferHostOnboarding } from "../lib/hostOnboardingTransfer";
 import { _setHostOnboardingDeliveryOverride } from "../lib/hostOnboardingEmail";
 import {
   assertNoCanonicalOnboardingFixtureRows,
@@ -38,7 +39,7 @@ import {
 const reportJsonUrl = new URL("../../../../reports/admin-host-canonical-binding-verification.json", import.meta.url);
 const reportHtmlUrl = new URL("../../../../reports/admin-host-canonical-binding-verification.html", import.meta.url);
 
-test("real host onboarding PATCH edits the canonical ordinary item using the limited role", async (context) => {
+test("real host onboarding PATCH stages the edit in the review package, never the guide", async (context) => {
   assert.notEqual(process.env.NODE_ENV, "production");
   if (!process.env.DATABASE_URL) {
     context.skip("development database is unavailable");
@@ -83,8 +84,12 @@ test("real host onboarding PATCH edits the canonical ordinary item using the lim
   assert.equal(saved.status, 200, await saved.clone().text());
   const [row] = await db.select({ title: itemsTable.title, body: itemsTable.body })
     .from(itemsTable).where(eq(itemsTable.id, fixture.itemIds.welcome));
-  assert.equal(row?.title, "Pozdrav gostitelja");
-  assert.equal(row?.body, "<p>Posodobljen uvod.</p>");
+  assert.equal(row?.title, welcome.title, "the guide waits for the operator's transfer");
+  assert.equal(row?.body, welcome.body);
+  const reread = await (await fetch(url, { headers })).json() as typeof initial;
+  const staged = reread.data.canonicalItems.find((item) => item.id === fixture.itemIds.welcome);
+  assert.equal(staged?.title, "Pozdrav gostitelja");
+  assert.equal(staged?.body, "<p>Posodobljen uvod.</p>");
 });
 
 test("development copy: admin and host onboarding are two views over one unpublished canonical draft", async (context) => {
@@ -194,27 +199,37 @@ test("development copy: admin and host onboarding are two views over one unpubli
       row.name === "Trgovina iz čakalne vrste"
     ));
 
-    // An operator write after the host's GET must reject the stale host save;
-    // the independently fingerprinted canonical draft cannot be overwritten
-    // just because the workflow-round revision itself is unchanged.
+    // The host edits a separate review package. An operator guide write
+    // neither blocks the host save nor is overwritten by it.
     await db.update(tenantsTable).set({ address: "Operaterjev novejši naslov 3" })
       .where(eq(tenantsTable.id, fixture.tenantId));
-    const staleCanonicalSave = await saveHostOnboarding(
+    const packageSave = await saveHostOnboarding(
       fixture.tenantId,
       fixture.hostUserId,
       firstOpen.round.revision,
+      { address: "Gostiteljev vmesni naslov" },
+      firstOpen.canonicalRevision,
+    );
+    assert.equal(packageSave.ok, true, JSON.stringify(packageSave));
+    const [guideTenant] = await db.select({ address: tenantsTable.address })
+      .from(tenantsTable).where(eq(tenantsTable.id, fixture.tenantId));
+    assert.equal(guideTenant?.address, "Operaterjev novejši naslov 3");
+
+    // A save based on an outdated package fingerprint is rejected.
+    const stalePackageSave = await saveHostOnboarding(
+      fixture.tenantId,
+      fixture.hostUserId,
+      firstOpen.round.revision + 1,
       { address: "Tihi prepis, ki mora biti zavrnjen" },
       firstOpen.canonicalRevision,
     );
     assert.deepEqual(
-      { ok: staleCanonicalSave.ok, kind: staleCanonicalSave.ok ? undefined : staleCanonicalSave.kind },
+      { ok: stalePackageSave.ok, kind: stalePackageSave.ok ? undefined : stalePackageSave.kind },
       { ok: false, kind: "stale" },
     );
 
-    // A later operator write is visible on the next form open, not only after
-    // a new onboarding round is created.
     const refreshed = await currentHostOnboarding(fixture.tenantId, fixture.hostUserId);
-    assert.equal(refreshed?.round.draftData.address, "Operaterjev novejši naslov 3");
+    assert.equal(refreshed?.round.draftData.address, "Gostiteljev vmesni naslov");
 
     const firstPatch = {
       accommodationName: "Gostiteljev neposredni osnutek",
@@ -257,32 +272,49 @@ test("development copy: admin and host onboarding are two views over one unpubli
       .where(inArray(mediaTable.id, Object.values(fixture.mediaIds)));
     assert.equal(mediaAfterTextSave.length, 2);
 
-    const canonicalAfterSave = await canonicalOnboardingFixtureRows(fixture);
+    // Saving never writes the guide.
+    const guideAfterSave = await canonicalOnboardingFixtureRows(fixture);
+    assert.equal(guideAfterSave.tenant?.name, "Operaterjev trenutni osnutek");
+    assert.equal(
+      new Map(guideAfterSave.items.map((row) => [row.id, row])).get(fixture.itemIds.offer)?.price,
+      "14 EUR",
+    );
+    const stagedAfterSave = (await currentHostOnboarding(fixture.tenantId, fixture.hostUserId))!
+      .round.draftData;
+    assert.equal(stagedAfterSave.accommodationName, firstPatch.accommodationName);
+    assert.equal(stagedAfterSave.offers.find((row) => row.id === fixture!.itemIds.offer)?.price, "16 EUR");
+    assert.equal(
+      stagedAfterSave.canonicalItems?.find((row) => row.id === fixture!.itemIds.welcome)?.body,
+      "<p><strong>Gostiteljev neposredni popravek</strong> bogatega besedila.</p>",
+    );
+    const ownerRead = await ownerHostOnboarding(fixture.tenantId);
+    assert.equal(ownerRead?.rounds[0]?.round.draftData.events[0]?.id, fixture.itemIds.event);
+    assert.ok(ownerRead?.rounds[0]?.package?.changes.some((change) => change.area === "offers"));
+
+    const verifyTransferredGuide = async () => {
+    const canonicalAfterSave = await canonicalOnboardingFixtureRows(fixture!);
     assert.equal(canonicalAfterSave.tenant?.name, firstPatch.accommodationName);
     assert.equal(canonicalAfterSave.tenant?.address, firstPatch.address);
     const byId = new Map(canonicalAfterSave.items.map((row) => [row.id, row]));
-    assert.equal(byId.get(fixture.itemIds.contacts[0])?.title, "Ana Novak");
-    assert.equal(byId.get(fixture.itemIds.contacts[0])?.phone, "+386 40 300 301");
-    assert.equal(byId.get(fixture.itemIds.offer)?.price, "16 EUR");
-    assert.equal(byId.get(fixture.itemIds.event)?.eventStart, "2026-09-12T20:15:00");
+    assert.equal(byId.get(fixture!.itemIds.contacts[0])?.title, "Ana Novak");
+    assert.equal(byId.get(fixture!.itemIds.contacts[0])?.phone, "+386 40 300 301");
+    assert.equal(byId.get(fixture!.itemIds.offer)?.price, "16 EUR");
+    assert.equal(byId.get(fixture!.itemIds.event)?.eventStart, "2026-09-12T20:15:00");
     assert.equal(
-      byId.get(fixture.itemIds.house)?.body,
+      byId.get(fixture!.itemIds.house)?.body,
       "<p><strong>Novo pravilo:</strong> brez hrupa po 21. uri.</p>",
     );
     assert.equal(
-      byId.get(fixture.itemIds.welcome)?.body,
+      byId.get(fixture!.itemIds.welcome)?.body,
       "<p><strong>Gostiteljev neposredni popravek</strong> bogatega besedila.</p>",
       "an edited rich-text field must write directly into the canonical admin draft",
     );
     assert.equal(
-      byId.get(fixture.itemIds.park)?.body,
+      byId.get(fixture!.itemIds.park)?.body,
       "Parkirajte ob leseni ograji.",
       "an unedited canonical text item must not be clobbered",
     );
-    const ownerRead = await ownerHostOnboarding(fixture.tenantId);
-    assert.equal(ownerRead?.rounds[0]?.round.draftData.events[0]?.id, fixture.itemIds.event);
-    assert.equal(ownerRead?.rounds[0]?.events[0]?.name, "Jesenski koncert");
-    assert.equal(ownerRead?.rounds[0]?.events[0]?.eventDate, "2026-09-12");
+    };
 
     const afterFirstSave = await currentHostOnboarding(fixture.tenantId, fixture.hostUserId);
     assert.ok(afterFirstSave);
@@ -298,11 +330,13 @@ test("development copy: admin and host onboarding are two views over one unpubli
       afterFirstSave.canonicalRevision,
     );
     assert.equal(sparseCollectionsSave.ok, true);
-    const rowsAfterSparseCollections = await canonicalOnboardingFixtureRows(fixture);
+    const verifySparseCollections = async () => {
+    const rowsAfterSparseCollections = await canonicalOnboardingFixtureRows(fixture!);
     const liveAfterSparseCollections = new Map(rowsAfterSparseCollections.items.map((row) => [row.id, row]));
-    assert.equal(liveAfterSparseCollections.get(fixture.itemIds.contacts[1])?.deletedAt, null);
-    assert.equal(liveAfterSparseCollections.get(fixture.itemIds.offer)?.deletedAt, null);
-    assert.equal(liveAfterSparseCollections.get(fixture.itemIds.event)?.deletedAt, null);
+    assert.equal(liveAfterSparseCollections.get(fixture!.itemIds.contacts[1])?.deletedAt, null);
+    assert.equal(liveAfterSparseCollections.get(fixture!.itemIds.offer)?.deletedAt, null);
+    assert.equal(liveAfterSparseCollections.get(fixture!.itemIds.event)?.deletedAt, null);
+    };
 
     const afterSparseCollections = await currentHostOnboarding(fixture.tenantId, fixture.hostUserId);
     assert.ok(afterSparseCollections);
@@ -320,17 +354,20 @@ test("development copy: admin and host onboarding are two views over one unpubli
       afterSparseCollections.canonicalRevision,
     );
     assert.equal(explicitMediaSave.ok, true);
-    const mediaAfterSparseMediaPatch = await db.select().from(mediaTable)
-      .where(inArray(mediaTable.id, Object.values(fixture.mediaIds)));
-    assert.equal(
-      mediaAfterSparseMediaPatch.length,
-      2,
+    assert.deepEqual(
+      (await currentHostOnboarding(fixture.tenantId, fixture.hostUserId))!.round.draftData.media
+        ?.map((row) => row.id).sort(),
+      Object.values(fixture.mediaIds).sort(),
       "a sparse media array must not delete an omitted canonical video",
     );
+    const verifyMediaPatch = async () => {
+    const mediaAfterSparseMediaPatch = await db.select().from(mediaTable)
+      .where(inArray(mediaTable.id, Object.values(fixture!.mediaIds)));
     assert.equal(
       mediaAfterSparseMediaPatch.find((row) => row.id === fixture!.mediaIds.photo)?.alt,
       "Gostiteljev posodobljen opis fotografije",
     );
+    };
 
     const beforeExplicitRemoval = await currentHostOnboarding(fixture.tenantId, fixture.hostUserId);
     assert.ok(beforeExplicitRemoval);
@@ -342,13 +379,18 @@ test("development copy: admin and host onboarding are two views over one unpubli
       beforeExplicitRemoval.canonicalRevision,
     );
     assert.equal(explicitRemoval.ok, true);
+    assert.equal((await db.select().from(mediaTable)
+      .where(inArray(mediaTable.id, Object.values(fixture.mediaIds)))).length, 2,
+      "staged removals never touch guide media before transfer");
+    const verifyMediaRemoval = async () => {
     const mediaAfterExplicitRemoval = await db.select().from(mediaTable)
-      .where(inArray(mediaTable.id, Object.values(fixture.mediaIds)));
+      .where(inArray(mediaTable.id, Object.values(fixture!.mediaIds)));
     assert.deepEqual(
       mediaAfterExplicitRemoval.map((row) => row.id),
-      [fixture.mediaIds.photo],
+      [fixture!.mediaIds.photo],
       "only deleteMediaIds removes the video",
     );
+    };
 
     const beforeReplay = await currentHostOnboarding(fixture.tenantId, fixture.hostUserId);
     assert.ok(beforeReplay);
@@ -414,6 +456,18 @@ test("development copy: admin and host onboarding are two views over one unpubli
     );
     assert.equal(submission.ok, true);
     assert.equal(submission.ok && submission.alreadySubmitted, false);
+    // Submission freezes the package; the guide still waits for the operator.
+    assert.equal((await canonicalOnboardingFixtureRows(fixture)).tenant?.name, "Operaterjev trenutni osnutek");
+    const transfer = await transferHostOnboarding(fixture.tenantId, readyToSubmit.round.id);
+    assert.equal(transfer.ok, true, JSON.stringify(transfer));
+    await verifyTransferredGuide();
+    await verifySparseCollections();
+    await verifyMediaPatch();
+    await verifyMediaRemoval();
+    const transferredOwner = await ownerHostOnboarding(fixture.tenantId);
+    assert.equal(transferredOwner?.rounds[0]?.events[0]?.name, "Jesenski koncert");
+    assert.equal(transferredOwner?.rounds[0]?.events[0]?.eventDate, "2026-09-12");
+    assert.ok(transferredOwner?.rounds[0]?.package?.transfer);
     const proposals = await db.select().from(creatorPlaceProposalsTable)
       .where(and(
         eq(creatorPlaceProposalsTable.tenantId, fixture.tenantId),
@@ -457,7 +511,8 @@ test("development copy: admin and host onboarding are two views over one unpubli
       verified: {
         adminDraftPrefillsFreshForm: true,
         adminDraftPrefillsReopenedForm: true,
-        hostSaveImmediatelyUpdatesCanonicalAdminDraft: true,
+        hostSaveStagesReviewPackageOnly: true,
+        operatorTransferAppliesPackageToDraft: true,
         richTextPreserved: true,
         richTextPrefilledAndHostEditCanonical: true,
         photoAndVideoPrefilled: true,
@@ -465,10 +520,10 @@ test("development copy: admin and host onboarding are two views over one unpubli
         omittedMediaPreserved: true,
         explicitMediaRemovalApplied: true,
         sparseArraysDoNotDeleteCanonicalRows: true,
-        staleCanonicalFingerprintRejected: true,
+        stalePackageFingerprintRejected: true,
         offersContactsWifiRulesAndEventsCanonical: true,
         canonicalEventsConsistentInOwnerRead: true,
-        okolicaNamesBecomeOrdinaryDraftItemsOnSubmit: true,
+        okolicaNamesBecomeOrdinaryDraftItemsOnTransfer: true,
         okolicaHintsDoNotEnqueueOnSave: true,
         stableIdsAcrossIdempotentSave: true,
         publishedSnapshotUnchanged: true,
@@ -640,7 +695,7 @@ test("recommendation processing failure cannot roll back an ordinary canonical a
   }
 });
 
-test("recommendation processing failure cannot roll back submit", async (context) => {
+test("recommendation processing failure cannot roll back submit or transfer", async (context) => {
   if (process.env.NODE_ENV === "production") {
     throw new Error("Recommendation submit regression rejects production");
   }
@@ -682,7 +737,14 @@ test("recommendation processing failure cannot roll back submit", async (context
     );
 
     assert.equal(result.ok, true);
-    assert.equal(result.ok && result.recommendationProcessing?.status, "failed");
+    assert.equal(result.ok && result.recommendationProcessing?.status, "pending",
+      "recommendations wait for the operator's transfer");
+    const transfer = await transferHostOnboarding(currentFixture.tenantId, opened.round.id);
+    assert.equal(transfer.ok, true, "the transfer commits even when recommendation processing fails");
+    assert.equal(transfer.ok && transfer.recommendationProcessing.status, "failed");
+    const [guide] = await db.select({ phone: tenantsTable.phone }).from(tenantsTable)
+      .where(eq(tenantsTable.id, currentFixture.tenantId));
+    assert.equal(guide?.phone, "+386 40 222 999");
     const submitted = await currentHostOnboarding(
       currentFixture.tenantId,
       currentFixture.hostUserId,

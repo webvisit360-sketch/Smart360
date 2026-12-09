@@ -76,7 +76,7 @@
 - [Direct mail delivery](direct-mail-delivery.md) — direct Resend is intentional; do not restore connector fallback or infer old failure reasons.
 - [Admin scroll diagnosis](admin-scroll-measurement.md) — measure document and editor scroll ranges separately; normal padding and preview overflow can mislead.
 - [Browser fixture bridge](browser-fixture-bridge.md) — remote browser loopback is not workspace loopback; relay real fixture responses without inventing admin credentials.
-- [Host form draft authority](host-form-draft-authority.md) — host content directly edits the shared draft; on submission Okolica names create unpublished ordinary drafts, not Creator proposals.
+- [Host form draft authority](host-form-draft-authority.md) — host form edits a review package; only operator »Prenesi v vodnik« writes the guide; canonical-JSON revisions.
 - [Skeleton category merges](skeleton-category-merges.md) — dedupe original normalized names without resetting host metadata; historical creation age cannot be inferred from xmin.
 - [Operator draft boundary](operator-draft-boundary.md) — ordinary host saves preserve provenance; reviewed self-service publication can clear it; bootstrap once and preserve child trash.
 - [Runtime weather](weather-runtime-boundary.md) — Living Guide only, outside snapshots; process-local cache does not guarantee a shared quota across replicas or restarts.

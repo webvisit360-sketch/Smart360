@@ -106,6 +106,35 @@ export type HostOnboardingData = {
   /** Lossless canonical item projection for rich/opaque editor fields. */
   canonicalItems?: HostOnboardingCanonicalItem[];
   hero?: { url: string; alt: string; mediaId: string | null } | null;
+  /**
+   * Server-only review package bookkeeping. Present on rounds whose form
+   * content is held apart from the guide until the operator transfers it.
+   * Never sent to the host and never accepted from a request body.
+   */
+  staging?: HostOnboardingStaging;
+};
+export type HostOnboardingStagedCategory = {
+  id: string;
+  sectionKey: "stay" | "offer";
+  sourceId: string;
+  key: string;
+  label: string;
+};
+export type HostOnboardingStaging = {
+  version: 1;
+  /** The guide content the host started from (read when the package began). */
+  baseline: Omit<HostOnboardingData, "staging">;
+  /** Categories and entries created in the form; ids are pre-allocated. */
+  createdCategories: HostOnboardingStagedCategory[];
+  createdItemIds: string[];
+  /** Entry media uploaded into the package (files stored, no media row yet). */
+  stagedMediaIds: string[];
+  /** Explicit deletions of rows that exist in the guide. */
+  deleted: { contacts: string[]; offers: string[]; events: string[]; media: string[] };
+  /** GPX routes set (or cleared with null) per entry in the package. */
+  gpx: Record<string, GpxRoute | null>;
+  /** Earlier untransferred rounds whose package and photos this round carries. */
+  inheritedRoundIds: string[];
 };
 export type HostOnboardingTargetReview = {
   target: string;
@@ -262,3 +291,24 @@ export type HostOnboardingRound = typeof hostOnboardingRoundsTable.$inferSelect;
 export type HostOnboardingPhoto = typeof hostOnboardingPhotosTable.$inferSelect;
 export type HostOnboardingEventSuggestion =
   typeof hostOnboardingEventSuggestionsTable.$inferSelect;
+/**
+ * One row per staged host-onboarding round that an operator transferred into
+ * the tenant draft. The unique round reference makes the transfer one-shot.
+ */
+export const hostOnboardingTransfersTable = pgTable(
+  "host_onboarding_transfers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    onboardingId: uuid("onboarding_id")
+      .notNull()
+      .unique()
+      .references(() => hostOnboardingRoundsTable.id, { onDelete: "cascade" }),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenantsTable.id, { onDelete: "cascade" }),
+    appliedAt: timestamp("applied_at", { withTimezone: true }).notNull().defaultNow(),
+    appliedBy: text("applied_by").notNull(),
+    result: jsonb("result").notNull().default({}).$type<Record<string, unknown>>(),
+  },
+  (t) => [index("host_onboarding_transfers_tenant_idx").on(t.tenantId)],
+);

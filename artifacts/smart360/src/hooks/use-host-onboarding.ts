@@ -1,4 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import type { MediaRoutes } from "@/components/admin/item-media-editor";
+import type { GpxApi } from "@/components/admin/gpx-route-editor";
+import type { GpxRoute } from "@/lib/gpx-route";
 import type {
   HostOnboardingCanonicalItem,
   HostOnboardingDataHero,
@@ -320,6 +323,39 @@ const customFetch = async (url: string, options?: RequestInit) => {
   return res.json();
 };
 
+/**
+ * Entry media and GPX in the host form write the review package, never the
+ * guide. The operator's »Prenesi v vodnik« applies them after review.
+ */
+export const HOST_PACKAGE_MEDIA_ROUTES: MediaRoutes = {
+  upload: (itemId) => `/api/admin/host/onboarding/items/${itemId}/media/upload`,
+  media: (mediaId) => `/api/admin/host/onboarding/media/${mediaId}`,
+  reorder: "/api/admin/host/onboarding/media/reorder",
+};
+
+async function packageGpxRequest(url: string, init: RequestInit) {
+  const res = await fetch(url, { ...init, credentials: "include" });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw Object.assign(new Error("Napaka pri zahtevi"), { status: res.status, data });
+  }
+  return res.status === 204 ? undefined : res.json();
+}
+
+export const HOST_PACKAGE_GPX_API: GpxApi = {
+  upload: (itemId, { file, activity }) => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("activity", activity);
+    return packageGpxRequest(`/api/admin/host/onboarding/items/${itemId}/gpx`, {
+      method: "POST",
+      body,
+    }) as Promise<GpxRoute>;
+  },
+  remove: (itemId) =>
+    packageGpxRequest(`/api/admin/host/onboarding/items/${itemId}/gpx`, { method: "DELETE" }),
+};
+
 export function fetchHostOnboardingSnapshot(): Promise<HostOnboardingResponse> {
   return customFetch("/api/admin/host/onboarding");
 }
@@ -547,7 +583,21 @@ export interface OwnerTargetReview {
   resolution: "filled_blank" | "suggestion" | "unchanged";
   suggestionVisible: boolean;
 }
+export type OwnerPackageChange = {
+  area: "field" | "contacts" | "offers" | "events" | "entry" | "media" | "gpx" | "category" | "photos";
+  label: string;
+  guide: unknown;
+  package: unknown;
+  guideChangedMeanwhile: boolean;
+};
+export type OwnerOnboardingPackage = {
+  transfer: { appliedAt: string; result: Record<string, unknown> } | null;
+  superseded: boolean;
+  changes: OwnerPackageChange[];
+};
 export interface OwnerOnboardingRound extends Omit<HostOnboardingResponse, "tenantId" | "categories"> {
+  /** null: submitted before review packages existed (already in the guide). */
+  package: OwnerOnboardingPackage | null;
   targetReview: OwnerTargetReview[];
   recommendations: Array<{ categoryKey: string; name: string; itemId: string | null; existingArchived?: boolean; materializationStatus: "created" | "created_without_coordinates" | "matched_existing" | null }>;
   customCategories: Array<{
@@ -598,6 +648,35 @@ export function useReopenOnboarding(tenantId: string) {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: getOwnerOnboardingQueryKey(tenantId) });
+    },
+  });
+}
+
+export type TransferOnboardingError = Error & { missing?: string[] };
+
+/** Operator-only: applies a submitted host package to the guide draft. */
+export function useTransferOnboarding(tenantId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<unknown, TransferOnboardingError, string>({
+    mutationFn: async (roundId) => {
+      const res = await fetch(`/api/admin/tenants/${tenantId}/host/onboarding/${roundId}/transfer`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const data = await res.json().catch(() => null) as { message?: string; missing?: string[] } | null;
+      if (!res.ok) {
+        // Operator-facing copy is server-authored Slovenian without internals.
+        throw Object.assign(new Error(data?.message || "Prenos v vodnik ni uspel."), {
+          missing: Array.isArray(data?.missing) ? data!.missing : undefined,
+        });
+      }
+      return data;
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: getOwnerOnboardingQueryKey(tenantId) });
+      queryClient.invalidateQueries({ queryKey: getGetTenantQueryKey(tenantId) });
     },
   });
 }

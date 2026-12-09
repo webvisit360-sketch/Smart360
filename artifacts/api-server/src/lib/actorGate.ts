@@ -134,9 +134,16 @@ export const ADMIN_ROUTE_REGISTRY: RouteSpec[] = [
   { method: "post", path: "/admin/host/onboarding/photos/:photoId/complete", binding: SELF },
   { method: "delete", path: "/admin/host/onboarding/photos/:photoId", binding: SELF },
   { method: "get", path: "/admin/host/onboarding/photos/:photoId", binding: SELF },
+  { method: "post", path: "/admin/host/onboarding/items/:itemId/media/upload", binding: SELF },
+  { method: "patch", path: "/admin/host/onboarding/media/:mediaId", binding: SELF },
+  { method: "delete", path: "/admin/host/onboarding/media/:mediaId", binding: SELF },
+  { method: "post", path: "/admin/host/onboarding/media/reorder", binding: SELF },
+  { method: "post", path: "/admin/host/onboarding/items/:itemId/gpx", binding: SELF },
+  { method: "delete", path: "/admin/host/onboarding/items/:itemId/gpx", binding: SELF },
   { method: "get", path: "/admin/tenants/:id/host/onboarding", binding: OWNER },
   { method: "post", path: "/admin/tenants/:id/host/onboarding/open", binding: OWNER },
   { method: "post", path: "/admin/tenants/:id/host/onboarding/reopen", binding: OWNER },
+  { method: "post", path: "/admin/tenants/:id/host/onboarding/:roundId/transfer", binding: OWNER },
   { method: "get", path: "/admin/tenants/:id/host/onboarding/photos/:photoId", binding: OWNER },
 
   // ── Tenants (adminTenants.ts) ────────────────────────────────────────────

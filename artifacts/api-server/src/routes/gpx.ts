@@ -114,10 +114,8 @@ function param(v: string | string[] | undefined): string {
   return Array.isArray(v) ? (v[0] ?? "") : (v ?? "");
 }
 
-// Actor gate runs before this router and binds a host's item to their tenant.
-// The host onboarding form uses its own authenticated /admin/host/onboarding/save
-// session endpoint, not an anonymous upload token.
-router.post("/admin/items/:id/gpx", requireAdmin, (req: Request, res: Response, next: NextFunction) => {
+/** Multer middleware for one GPX file plus its activity field. */
+export function gpxUploadMiddleware(req: Request, res: Response, next: NextFunction): void {
   upload.single("file")(req, res, (error: unknown) => {
     if (error) {
       res.status(error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE" ? 413 : 400)
@@ -128,28 +126,32 @@ router.post("/admin/items/:id/gpx", requireAdmin, (req: Request, res: Response, 
     }
     next();
   });
-}, async (req, res): Promise<void> => {
-  const id = param(req.params["id"]);
-  if (!uuid.test(id)) { res.status(404).json({ error: "Vnos ni najden." }); return; }
-  const file = req.file;
-  const requestedActivity: unknown = req.body?.activity;
-  if (!file || !file.buffer.length || !["cycling", "hiking", "running", "tek"].includes(requestedActivity as string)) {
-    res.status(400).json({ error: "Izberite datoteko GPX in dejavnost (kolesarjenje, pohodništvo ali tek)." });
-    return;
-  }
-  const activity = requestedActivity === "tek" ? "running" : requestedActivity as "cycling" | "hiking" | "running";
-  const [owner] = await uploadDependencies.database.select({ tenantId: sectionsTable.tenantId })
-    .from(itemsTable).innerJoin(categoriesTable, eq(itemsTable.categoryId, categoriesTable.id))
-    .innerJoin(sectionsTable, eq(categoriesTable.sectionId, sectionsTable.id))
-    .where(eq(itemsTable.id, id));
-  if (!owner) { res.status(404).json({ error: "Vnos ni najden." }); return; }
+}
+
+/** Normalizes the multipart activity field; null when missing or unknown. */
+export function gpxActivity(value: unknown): "cycling" | "hiking" | "running" | null {
+  if (!["cycling", "hiking", "running", "tek"].includes(value as string)) return null;
+  return value === "tek" ? "running" : value as "cycling" | "hiking" | "running";
+}
+
+/**
+ * Parses, bounds and privately stores one GPX upload. Shared by the guide
+ * draft route and the host onboarding package; neither writes an item here.
+ */
+export async function storeGpxUpload(
+  file: Express.Multer.File,
+  activity: "cycling" | "hiking" | "running",
+  tenantId: string,
+): Promise<
+  | { ok: true; route: GpxRoute; object: ReturnType<typeof gpxObjectFile> }
+  | { ok: false; status: number; error: string; cause?: unknown }
+> {
   let derived: ReturnType<typeof parseGpx>;
   try {
     derived = parseGpx(file.buffer, activity);
   } catch (error) {
-    res.status(400).json({ error: error instanceof Error && error.message.startsWith("Neveljavna datoteka GPX:")
-      ? error.message : "Datoteka GPX ni veljavna." });
-    return;
+    return { ok: false, status: 400, error: error instanceof Error && error.message.startsWith("Neveljavna datoteka GPX:")
+      ? error.message : "Datoteka GPX ni veljavna." };
   }
   const route: GpxRoute = {
     ...derived, version: 1, fileId: randomUUID(),
@@ -158,18 +160,42 @@ router.post("/admin/items/:id/gpx", requireAdmin, (req: Request, res: Response, 
     sha256: createHash("sha256").update(file.buffer).digest("hex"), activity,
   };
   if (!isBoundedGpxRoute(route)) {
-    res.status(400).json({ error: "Pot GPX presega dovoljeno velikost prikaza (400 točk, 64 KB)." });
-    return;
+    return { ok: false, status: 400, error: "Pot GPX presega dovoljeno velikost prikaza (400 točk, 64 KB)." };
   }
-  let object: ReturnType<typeof gpxObjectFile>;
   try {
-    object = uploadDependencies.objectFile(route.environment, owner.tenantId, route.fileId);
+    const object = uploadDependencies.objectFile(route.environment, tenantId, route.fileId);
     await object.save(file.buffer, { contentType: "application/gpx+xml", resumable: false });
+    return { ok: true, route, object };
   } catch (error) {
-    req.log.error({ error }, "GPX private storage upload failed");
-    res.status(500).json({ error: "Datoteke GPX ni bilo mogoče shraniti. Poskusite znova." });
+    return { ok: false, status: 500, error: "Datoteke GPX ni bilo mogoče shraniti. Poskusite znova.", cause: error };
+  }
+}
+
+// Actor gate runs before this router and binds a host's item to their tenant.
+// The host onboarding form uses its own authenticated /admin/host/onboarding/save
+// session endpoint, not an anonymous upload token.
+router.post("/admin/items/:id/gpx", requireAdmin, gpxUploadMiddleware, async (req, res): Promise<void> => {
+  const id = param(req.params["id"]);
+  if (!uuid.test(id)) { res.status(404).json({ error: "Vnos ni najden." }); return; }
+  const file = req.file;
+  const requestedActivity: unknown = req.body?.activity;
+  const activity = gpxActivity(requestedActivity);
+  if (!file || !file.buffer.length || !activity) {
+    res.status(400).json({ error: "Izberite datoteko GPX in dejavnost (kolesarjenje, pohodništvo ali tek)." });
     return;
   }
+  const [owner] = await uploadDependencies.database.select({ tenantId: sectionsTable.tenantId })
+    .from(itemsTable).innerJoin(categoriesTable, eq(itemsTable.categoryId, categoriesTable.id))
+    .innerJoin(sectionsTable, eq(categoriesTable.sectionId, sectionsTable.id))
+    .where(eq(itemsTable.id, id));
+  if (!owner) { res.status(404).json({ error: "Vnos ni najden." }); return; }
+  const stored = await storeGpxUpload(file, activity, owner.tenantId);
+  if (!stored.ok) {
+    if (stored.status >= 500) req.log.error({ error: stored.cause }, "GPX private storage upload failed");
+    res.status(stored.status).json({ error: stored.error });
+    return;
+  }
+  const { route, object } = stored;
   // A failed DB write leaves an unreferenced new object; never remove old
   // objects here: the published snapshot can still refer to the old version.
   try {

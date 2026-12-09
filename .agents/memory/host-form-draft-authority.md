@@ -1,7 +1,15 @@
 ---
 name: Host form draft authority
-description: Owner-approved direct binding replaces the former onboarding suggestion-on-conflict policy.
+description: Host form now edits a per-round review package; only the operator's »Prenesi v vodnik« writes the guide draft. Older direct-binding notes below are client-side lessons only.
 ---
+
+**SUPERSEDED (2026-12-09, owner-approved »Potrjujem, začni«):** the host form no longer writes the guide draft directly. Each round holds a separate snapshot package (`draft_data`); submit freezes it; the operator reviews a diff in admin »Obrazec za gostitelja« and only »Prenesi v vodnik« applies it in one transaction (recorded in a transfer row, never twice). Recommendation materialization runs after transfer, not submit. Guests still see nothing until Publish.
+
+**Why:** the owner wants host input reviewed before it touches the guide (»Šele z mojim ukazom«). Shadow tenant and op-log replay were rejected as too heavy.
+
+**How to apply:** never reintroduce direct guide writes from onboarding save/submit. Package revision and equality must use key-sorted canonical JSON — jsonb reorders keys, so plain JSON.stringify made revisions unstable and caused false stale saves. Legacy media rows may have null tenant_id: scope media through item→category→section. Submit merges its body like an autosave so a last unsaved edit is not lost. Transfer overwrites guide fields edited meanwhile; the review UI flags them.
+
+The client-side lessons below (baselines, rebases, recovery, media serialization) still apply to the form; statements that saves edit the canonical draft are historical.
 
 The host form and operator editor are two views of the same tenant draft. Intentional host edits to ordinary content are authorized draft edits, not suggestions that silently retain an operator's older value. The newer owner decision supersedes the old Creator-queue rule: submitted Okolica names create ordinary unpublished draft items directly; never enqueue new host recommendations.
 

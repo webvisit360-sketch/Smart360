@@ -26,6 +26,8 @@ import {
   recommendationProcessingPresentation,
   automaticRecommendationRetryDelay,
   hostOnboardingSnapshot,
+  HOST_PACKAGE_GPX_API,
+  HOST_PACKAGE_MEDIA_ROUTES,
 } from "@/hooks/use-host-onboarding";
 import { useHostSession } from "@/hooks/use-host-session";
 import { RichTextEditor } from "@/components/admin/rich-text-editor";
@@ -901,6 +903,7 @@ export default function HostOnboarding() {
             initialRoute={canonical?.gpxRoute ?? null}
             serializeWrite={serializeEntryMediaWrite}
             onAfterWrite={(route) => canonical ? afterGpxWrite(canonical.id, route) : undefined}
+            api={HOST_PACKAGE_GPX_API}
           />
         </div>
       </details>
@@ -1791,6 +1794,7 @@ export default function HostOnboarding() {
                           tenantId={session?.tenantId || ""}
                           media={itemMedia}
                           hostMode
+                          routes={HOST_PACKAGE_MEDIA_ROUTES}
                           onBeforeWrite={() => flush(true)}
                           serializeWrite={serializeEntryMediaWrite}
                           onAfterWrite={refreshAfterEntryMediaWrite}
@@ -1804,6 +1808,7 @@ export default function HostOnboarding() {
                           initialRoute={item.gpxRoute ?? null}
                           serializeWrite={serializeEntryMediaWrite}
                           onAfterWrite={(route) => item.id.startsWith("new-") ? undefined : afterGpxWrite(item.id, route)}
+                          api={HOST_PACKAGE_GPX_API}
                         />
                       </div>
                     </div>

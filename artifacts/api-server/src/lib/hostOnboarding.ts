@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   categoriesTable,
   db,
@@ -6,6 +6,7 @@ import {
   hostMembershipsTable,
   hostOnboardingPhotosTable,
   hostOnboardingRoundsTable,
+  hostOnboardingTransfersTable,
   itemsTable,
   sectionsTable,
   tenantsTable,
@@ -30,12 +31,22 @@ import { createCategoryWithTooling } from "./categoryTooling";
 import { safeDatabaseErrorDiagnostic } from "./infrastructureDiagnostics";
 import { currentActor } from "./actorContext";
 import {
-  applyCanonicalHostOnboardingPatch,
   readCanonicalHostOnboarding,
   readCanonicalHostOnboardingStructure,
   recommendationNeedsCreatorQueue,
   canonicalHostOnboardingRevision,
 } from "./hostOnboardingCanonical";
+import {
+  initPackage,
+  packageChanges,
+  isPackage,
+  mergePackagePatch,
+  packagePatchHasForeignIds,
+  packageRevision,
+  packageStructure,
+  packageView,
+  type PackageData,
+} from "./hostOnboardingPackage";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /** The privileged Creator escape preserves a VERIFIED host draft's origin.
@@ -47,7 +58,7 @@ async function attributePrivilegedHostDraft(tx: Transaction, tenantId: string): 
            set_config('smart360.draft_tenant', ${tenantId}, true)
   `);
 }
-type HostResolutionDependencies = {
+export type HostResolutionDependencies = {
   search?: typeof fetchAdminPlaceNominatim;
   route?: typeof computeRoadRoute;
 };
@@ -171,7 +182,7 @@ export type SaveOnboardingResult =
     }
   | {
       ok: false;
-      kind: "missing" | "submitted" | "stale";
+      kind: "missing" | "submitted" | "stale" | "invalid";
       currentRevision?: number;
       staleReason?: "round_revision" | "canonical_revision" | "cas_update";
     };
@@ -262,9 +273,39 @@ export async function onboardingRequired(tenantId: string, hostUserId: string): 
   return !!draft;
 }
 
+type RoundRow = typeof hostOnboardingRoundsTable.$inferSelect;
+
+/**
+ * Returns the round's review package, starting one on first use of a draft.
+ * A pre-binding draft's unapplied values become package changes; nothing is
+ * written to the guide.
+ */
+async function ensureDraftPackage(tx: Transaction, round: RoundRow): Promise<{
+  round: RoundRow;
+  pkg: PackageData | null;
+}> {
+  const workflow = normalizeHostOnboardingData(round.draftData);
+  if (isPackage(workflow)) return { round, pkg: workflow };
+  if (round.status !== "draft") return { round, pkg: null };
+  const canonicalBound = round.targetReview.some((entry) =>
+    entry.target === CANONICAL_BINDING_MARKER
+  );
+  const pkg = await initPackage(
+    tx,
+    round.tenantId,
+    workflow,
+    canonicalBound ? {} : legacyMeaningfulPatch(workflow),
+  );
+  const [updated] = await tx.update(hostOnboardingRoundsTable).set({
+    draftData: pkg,
+    targetReview: canonicalBound ? round.targetReview : [canonicalBindingReview()],
+  }).where(eq(hostOnboardingRoundsTable.id, round.id)).returning();
+  return { round: updated!, pkg };
+}
+
 export async function currentHostOnboarding(tenantId: string, hostUserId: string) {
   return db.transaction(async (tx) => {
-    const [round] = await tx
+    const [locked] = await tx
       .select()
       .from(hostOnboardingRoundsTable)
       .where(and(
@@ -274,26 +315,26 @@ export async function currentHostOnboarding(tenantId: string, hostUserId: string
       .orderBy(desc(hostOnboardingRoundsTable.round))
       .limit(1)
       .for("update");
-    if (!round) return null;
-    let workflow = normalizeHostOnboardingData(round.draftData);
-    const canonicalBound = round.targetReview.some((entry) =>
-      entry.target === CANONICAL_BINDING_MARKER
-    );
-    if (!canonicalBound && round.status === "draft") {
-      // Lazy compatibility bridge for a pre-binding draft. Its host-entered
-      // values are applied once when that same authorized host next opens it;
-      // no startup-wide migration or unrelated tenant write is performed.
-      await applyCanonicalHostOnboardingPatch(tx, tenantId, legacyMeaningfulPatch(workflow));
-      await tx.update(hostOnboardingRoundsTable).set({
-        targetReview: [canonicalBindingReview()],
-        updatedAt: new Date(),
-      }).where(eq(hostOnboardingRoundsTable.id, round.id));
-    }
+    if (!locked) return null;
+    const { round, pkg } = await ensureDraftPackage(tx, locked);
     const photos = await tx
       .select()
       .from(hostOnboardingPhotosTable)
       .where(eq(hostOnboardingPhotosTable.onboardingId, round.id))
       .orderBy(asc(hostOnboardingPhotosTable.createdAt));
+    if (pkg) {
+      const { sections } = await packageStructure(tx, tenantId, pkg.staging);
+      return {
+        round: { ...round, draftData: packageView(pkg) },
+        photos,
+        categories: getHostOnboardingCategories(),
+        contentSections: sections,
+        canonicalRevision: packageRevision(pkg),
+      };
+    }
+    // Submitted before review packages existed: its content is already in
+    // the guide, so the guide remains the truthful read.
+    const workflow = normalizeHostOnboardingData(round.draftData);
     const canonical = await readCanonicalHostOnboarding(tx, tenantId, workflow);
     const contentSections = await readCanonicalHostOnboardingStructure(tx, tenantId);
     const canonicalRevision = await canonicalHostOnboardingRevision(tx, tenantId);
@@ -315,7 +356,7 @@ export async function saveHostOnboarding(
   expectedCanonicalRevision?: string,
 ): Promise<SaveOnboardingResult> {
   const saved = await db.transaction(async (tx) => {
-    const [round] = await tx
+    const [locked] = await tx
       .select()
       .from(hostOnboardingRoundsTable)
       .where(and(
@@ -325,18 +366,19 @@ export async function saveHostOnboarding(
       .orderBy(desc(hostOnboardingRoundsTable.round))
       .limit(1)
       .for("update");
-    if (!round) return { ok: false, kind: "missing" } as const;
-    if (round.status !== "draft") return { ok: false, kind: "submitted" } as const;
-    if (round.revision !== revision) {
+    if (!locked) return { ok: false, kind: "missing" } as const;
+    if (locked.status !== "draft") return { ok: false, kind: "submitted" } as const;
+    if (locked.revision !== revision) {
       return {
         ok: false,
         kind: "stale",
-        currentRevision: round.revision,
+        currentRevision: locked.revision,
         staleReason: "round_revision",
       } as const;
     }
-    const canonicalRevision = await canonicalHostOnboardingRevision(tx, tenantId, true);
-    if (expectedCanonicalRevision && expectedCanonicalRevision !== canonicalRevision) {
+    const { round, pkg } = await ensureDraftPackage(tx, locked);
+    if (!pkg) return { ok: false, kind: "missing" } as const;
+    if (expectedCanonicalRevision && expectedCanonicalRevision !== packageRevision(pkg)) {
       return {
         ok: false,
         kind: "stale",
@@ -344,25 +386,19 @@ export async function saveHostOnboarding(
         staleReason: "canonical_revision",
       } as const;
     }
-    await applyCanonicalHostOnboardingPatch(tx, tenantId, patch);
-    const workflow = normalizeHostOnboardingData(round.draftData);
-    const nextWorkflow = {
-      ...workflow,
-      ...(patch.recommendations !== undefined
-        ? { recommendations: patch.recommendations }
-        : {}),
-      ...(patch.customCategories !== undefined
-        ? { customCategories: patch.customCategories }
-        : {}),
-    };
+    if (await packagePatchHasForeignIds(tx, pkg, patch)) {
+      return { ok: false, kind: "invalid" } as const;
+    }
+    const { structure } = await packageStructure(tx, tenantId, pkg.staging);
+    const merged = mergePackagePatch(pkg, patch, structure);
+    if (!merged.ok) return { ok: false, kind: "invalid" } as const;
     const nextRevision = round.revision + 1;
     const [updated] = await tx
       .update(hostOnboardingRoundsTable)
       .set({
-        // Workflow-only hints remain here. Canonical tenant content is read
-        // fresh on every GET and is never authoritative in this JSON column.
-        draftData: nextWorkflow,
-        targetReview: [canonicalBindingReview()],
+        // The review package only. The guide is written exclusively by the
+        // operator's transfer after review.
+        draftData: merged.data,
         revision: nextRevision,
         updatedAt: new Date(),
       })
@@ -373,22 +409,53 @@ export async function saveHostOnboarding(
       ))
       .returning();
     if (!updated) {
-      const [fresh] = await tx
-        .select({ revision: hostOnboardingRoundsTable.revision })
-        .from(hostOnboardingRoundsTable)
-        .where(eq(hostOnboardingRoundsTable.id, round.id));
       return {
         ok: false,
         kind: "stale",
-        currentRevision: fresh?.revision,
+        currentRevision: round.revision,
         staleReason: "cas_update",
       } as const;
     }
     return { ok: true, round: updated } as const;
   });
   if (!saved.ok) return saved;
-  // Names are workflow hints until the host actually submits the form.
   return { ok: true, round: saved.round, recommendationProcessing: null };
+}
+
+export type PackageMutation =
+  | { ok: true; data: PackageData; result?: unknown }
+  | { ok: false; status: number; message: string };
+
+/**
+ * Serialized package edit for media/GPX endpoints. They do not carry a form
+ * revision; the round row lock orders them with autosaves, and the bumped
+ * revision makes the host form refresh before its next save.
+ */
+export async function mutateHostPackage(
+  tenantId: string,
+  hostUserId: string,
+  mutate: (pkg: PackageData, tx: Transaction) => Promise<PackageMutation> | PackageMutation,
+): Promise<PackageMutation> {
+  return db.transaction(async (tx) => {
+    const [locked] = await tx.select().from(hostOnboardingRoundsTable).where(and(
+      eq(hostOnboardingRoundsTable.tenantId, tenantId),
+      eq(hostOnboardingRoundsTable.hostUserId, hostUserId),
+    )).orderBy(desc(hostOnboardingRoundsTable.round)).limit(1).for("update");
+    if (!locked) return { ok: false, status: 404, message: "Obrazec za to namestitev še ni odprt." };
+    if (locked.status !== "draft") {
+      return { ok: false, status: 409, message: "Oddanega obrazca ni več mogoče spreminjati." };
+    }
+    const { round, pkg } = await ensureDraftPackage(tx, locked);
+    if (!pkg) return { ok: false, status: 404, message: "Obrazec za to namestitev še ni odprt." };
+    const outcome = await mutate(pkg, tx);
+    if (!outcome.ok) return outcome;
+    await tx.update(hostOnboardingRoundsTable).set({
+      draftData: outcome.data,
+      revision: round.revision + 1,
+      updatedAt: new Date(),
+    }).where(eq(hostOnboardingRoundsTable.id, round.id));
+    return outcome;
+  });
 }
 
 export type CreateHostOnboardingCategoryResult =
@@ -396,9 +463,9 @@ export type CreateHostOnboardingCategoryResult =
   | { ok: false; kind: "missing" | "submitted" | "stale" | "missing_section"; currentRevision?: number };
 
 /**
- * Creates a host-owned Stay/Offer category directly in the tenant draft.
- * The onboarding row lock and canonical digest make this part of the same
- * optimistic-concurrency boundary as ordinary form autosaves.
+ * Adds a host-owned Stay/Offer category to the review package. No guide row
+ * is created; the id is pre-allocated so entries can reference it and the
+ * operator's transfer inserts the category with exactly this id.
  */
 export async function createHostOnboardingCategory(
   tenantId: string,
@@ -412,17 +479,18 @@ export async function createHostOnboardingCategory(
   },
 ): Promise<CreateHostOnboardingCategoryResult> {
   return db.transaction(async (tx) => {
-    const [round] = await tx.select().from(hostOnboardingRoundsTable).where(and(
+    const [locked] = await tx.select().from(hostOnboardingRoundsTable).where(and(
       eq(hostOnboardingRoundsTable.tenantId, tenantId),
       eq(hostOnboardingRoundsTable.hostUserId, hostUserId),
     )).orderBy(desc(hostOnboardingRoundsTable.round)).limit(1).for("update");
-    if (!round) return { ok: false, kind: "missing" };
-    if (round.status !== "draft") return { ok: false, kind: "submitted" };
-    if (round.revision !== input.revision) {
-      return { ok: false, kind: "stale", currentRevision: round.revision };
+    if (!locked) return { ok: false, kind: "missing" };
+    if (locked.status !== "draft") return { ok: false, kind: "submitted" };
+    if (locked.revision !== input.revision) {
+      return { ok: false, kind: "stale", currentRevision: locked.revision };
     }
-    const canonicalRevision = await canonicalHostOnboardingRevision(tx, tenantId, true);
-    if (canonicalRevision !== input.canonicalRevision) {
+    const { round, pkg } = await ensureDraftPackage(tx, locked);
+    if (!pkg) return { ok: false, kind: "missing" };
+    if (packageRevision(pkg) !== input.canonicalRevision) {
       return { ok: false, kind: "stale", currentRevision: round.revision };
     }
     const [section] = await tx.select({ id: sectionsTable.id }).from(sectionsTable).where(and(
@@ -433,21 +501,28 @@ export async function createHostOnboardingCategory(
     if (!section) return { ok: false, kind: "missing_section" };
 
     const key = customCategoryKey(round.id, `${input.sectionKey}:${input.sourceId}`);
-    const [existing] = await tx.select({ id: categoriesTable.id }).from(categoriesTable).where(and(
+    const staged = pkg.staging.createdCategories.find((category) => category.key === key);
+    const [existing] = staged ? [] : await tx.select({ id: categoriesTable.id }).from(categoriesTable).where(and(
       eq(categoriesTable.sectionId, section.id),
       eq(categoriesTable.key, key),
       isNull(categoriesTable.deletedAt),
     )).limit(1);
-    const category = existing ?? await createCategoryWithTooling(tx, section.id, {
-        key,
-        label: input.name,
-        icon: suggestCategoryIcon(input.name),
-        layout: input.sectionKey === "offer" ? "products" : "cards",
-        exploreGroup: input.sectionKey === "offer" ? "najem" : "vase_bivanje",
-      });
-    await tx.update(tenantsTable).set({ hasUnpublishedChanges: true })
-      .where(eq(tenantsTable.id, tenantId));
+    const categoryId = staged?.id ?? existing?.id ?? randomUUID();
+    const data: PackageData = staged || existing ? pkg : {
+      ...pkg,
+      staging: {
+        ...pkg.staging,
+        createdCategories: [...pkg.staging.createdCategories, {
+          id: categoryId,
+          sectionKey: input.sectionKey,
+          sourceId: input.sourceId,
+          key,
+          label: input.name.trim(),
+        }],
+      },
+    };
     const [updated] = await tx.update(hostOnboardingRoundsTable).set({
+      draftData: data,
       revision: round.revision + 1,
       updatedAt: new Date(),
     }).where(and(
@@ -456,7 +531,7 @@ export async function createHostOnboardingCategory(
       eq(hostOnboardingRoundsTable.status, "draft"),
     )).returning();
     if (!updated) return { ok: false, kind: "stale", currentRevision: round.revision };
-    return { ok: true, round: updated, categoryId: category.id };
+    return { ok: true, round: updated, categoryId };
   });
 }
 
@@ -731,14 +806,14 @@ async function mapSubmission(
   tenantId: string,
   onboardingId: string,
   data: HostOnboardingData,
-  applyCanonical = true,
   dependencies: HostResolutionDependencies = {},
 ): Promise<{
   targetReview: HostOnboardingTargetReview[];
   recommendationReview: HostOnboardingRecommendationReview[];
 }> {
+  // Guide content is applied only by the operator's transfer; this step
+  // materializes recommendation intents into drafts afterwards.
   const review: HostOnboardingTargetReview[] = [];
-  if (applyCanonical) await applyCanonicalHostOnboardingPatch(tx, tenantId, data);
 
   const canonicalRows = await tx.select({
     id: itemsTable.id,
@@ -857,6 +932,14 @@ export async function processHostRecommendationIntents(
       }
       const alreadyProcessed = recommendationProcessingStatus(round.targetReview);
       if (alreadyProcessed?.status === "succeeded") return alreadyProcessed;
+      if (isPackage(normalizeHostOnboardingData(round.draftData))) {
+        // A review package reaches the guide only through the operator's
+        // transfer; its recommendations wait for the same command.
+        const [transfer] = await tx.select({ id: hostOnboardingTransfersTable.id })
+          .from(hostOnboardingTransfersTable)
+          .where(eq(hostOnboardingTransfersTable.onboardingId, round.id)).limit(1);
+        if (!transfer) return { status: "pending", revision: round.revision };
+      }
 
       // The persisted submitted round, not an HTTP parameter, proves that
       // this privileged materialization belongs to a host-authored draft.
@@ -866,7 +949,6 @@ export async function processHostRecommendationIntents(
         round.tenantId,
         round.id,
         normalizeHostOnboardingData(round.draftData),
-        false,
         dependencies,
       );
       // Legacy queue evidence stays dormant and untouched; only submitted
@@ -916,7 +998,7 @@ export type SubmitResult =
     }
   | {
       ok: false;
-      kind: "missing" | "wrong_round" | "stale" | "photo_uploading" | "invalid_custom_category";
+      kind: "missing" | "wrong_round" | "stale" | "photo_uploading" | "invalid_custom_category" | "invalid";
       currentRevision?: number;
       staleReason?: "round_revision" | "canonical_revision";
     };
@@ -986,8 +1068,9 @@ export async function submitHostOnboarding(
         staleReason: "round_revision",
       } as const;
     }
-    const canonicalRevision = await canonicalHostOnboardingRevision(tx, tenantId, true);
-    if (expectedCanonicalRevision && expectedCanonicalRevision !== canonicalRevision) {
+    const { pkg } = await ensureDraftPackage(tx, round);
+    if (!pkg) return { ok: false, kind: "missing" } as const;
+    if (expectedCanonicalRevision && expectedCanonicalRevision !== packageRevision(pkg)) {
       return {
         ok: false,
         kind: "stale",
@@ -1007,12 +1090,14 @@ export async function submitHostOnboarding(
       ))
       .limit(1);
     if (uploading) return { ok: false, kind: "photo_uploading" } as const;
-    const actor = currentActor();
-    if (actor?.kind === "host" && actor.tenantId === tenantId &&
-        round.hostUserId === hostUserId) {
-      await attributePrivilegedHostDraft(tx, tenantId);
-    }
-    await applyCanonicalHostOnboardingPatch(tx, tenantId, data);
+    // The submitted form is merged exactly like an autosave, so a last edit
+    // that never reached a separate save is not lost.
+    if (await packagePatchHasForeignIds(tx, pkg, data)) return { ok: false, kind: "invalid" } as const;
+    const { structure } = await packageStructure(tx, tenantId, pkg.staging);
+    const merged = mergePackagePatch(pkg, data, structure);
+    if (!merged.ok) return { ok: false, kind: "invalid" } as const;
+    // Submission freezes the review package. The guide is not touched; the
+    // operator's »Prenesi v vodnik« applies it after review.
     const now = new Date();
     const nextRevision = round.revision + 1;
     const processing = { status: "pending" as const, revision: nextRevision };
@@ -1026,11 +1111,7 @@ export async function submitHostOnboarding(
     await tx
       .update(hostOnboardingRoundsTable)
       .set({
-        draftData: {
-          ...normalizeHostOnboardingData(round.draftData),
-          recommendations: data.recommendations,
-          customCategories: data.customCategories,
-        },
+        draftData: merged.data,
         targetReview: withRecommendationProcessing([canonicalBindingReview()], processing),
         status: "submitted",
         revision: nextRevision,
@@ -1048,15 +1129,8 @@ export async function submitHostOnboarding(
       recommendationProcessing: processing,
     } as const;
   }));
-  if (result.ok && !result.alreadySubmitted) {
-    const recommendationProcessing = await processHostRecommendationIntents(
-      result.id,
-      revision + 1,
-      dependencies,
-    );
-    await dispatchHostOnboardingNotification(result.id);
-    return { ...result, recommendationProcessing };
-  }
+  // Recommendations materialize only after the operator's transfer.
+  void dependencies;
   if (result.ok) await dispatchHostOnboardingNotification(result.id);
   return result;
 }
@@ -1131,7 +1205,28 @@ export async function openHostOnboarding(tenantId: string, reopen: boolean) {
       .limit(1)
       .for("update");
     if (latest && (!reopen || latest.status === "draft")) return latest;
-    return createHostOnboardingDraft(tx, tenantId, membership.hostUserId);
+    const created = await createHostOnboardingDraft(tx, tenantId, membership.hostUserId);
+    const previous = latest ? normalizeHostOnboardingData(latest.draftData) : null;
+    if (latest && isPackage(previous)) {
+      const [transfer] = await tx.select({ id: hostOnboardingTransfersTable.id })
+        .from(hostOnboardingTransfersTable)
+        .where(eq(hostOnboardingTransfersTable.onboardingId, latest.id)).limit(1);
+      if (!transfer) {
+        // An untransferred submission is carried, not lost: the new round
+        // continues the same package and its transfer includes the old photos.
+        const [carried] = await tx.update(hostOnboardingRoundsTable).set({
+          draftData: {
+            ...previous,
+            staging: {
+              ...previous.staging,
+              inheritedRoundIds: [...previous.staging.inheritedRoundIds, latest.id],
+            },
+          },
+        }).where(eq(hostOnboardingRoundsTable.id, created.id)).returning();
+        return carried!;
+      }
+    }
+    return created;
   });
 }
 
@@ -1152,12 +1247,30 @@ export async function ownerHostOnboarding(tenantId: string) {
       const photos = await tx.select().from(hostOnboardingPhotosTable)
         .where(eq(hostOnboardingPhotosTable.onboardingId, round.id))
         .orderBy(asc(hostOnboardingPhotosTable.createdAt));
-      const canonical = await readCanonicalHostOnboarding(
-        tx,
-        tenantId,
-        normalizeHostOnboardingData(round.draftData),
-      );
+      const stored = normalizeHostOnboardingData(round.draftData);
+      const guide = await readCanonicalHostOnboarding(tx, tenantId, packageView(stored));
+      const [transfer] = await tx.select().from(hostOnboardingTransfersTable)
+        .where(eq(hostOnboardingTransfersTable.onboardingId, round.id)).limit(1);
+      const pkg = isPackage(stored) ? stored : null;
+      const carriedPhotos = pkg && pkg.staging.inheritedRoundIds.length
+        ? await tx.select().from(hostOnboardingPhotosTable).where(and(
+            inArray(hostOnboardingPhotosTable.onboardingId, pkg.staging.inheritedRoundIds),
+            eq(hostOnboardingPhotosTable.status, "submitted"),
+          ))
+        : [];
+      const canonical = pkg ? packageView(pkg) : guide;
+      const submittedPhotos = photos.filter((photo) => photo.status === "submitted").length +
+        carriedPhotos.length;
       output.push({
+        package: pkg
+          ? {
+              transfer: transfer
+                ? { appliedAt: transfer.appliedAt.toISOString(), result: transfer.result }
+                : null,
+              superseded: !transfer && rounds.some((other) => other.round > round.round),
+              changes: packageChanges(pkg, guide, submittedPhotos),
+            }
+          : null,
         round: { ...round, draftData: canonical },
         photos,
         events: canonical.events.map((event) => ({

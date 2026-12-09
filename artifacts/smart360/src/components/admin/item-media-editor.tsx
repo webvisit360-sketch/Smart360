@@ -42,6 +42,20 @@ type QueueEntry = {
 
 type SerializeMediaWrite = <T>(write: () => Promise<T>) => Promise<T>;
 
+/** Request targets for media writes. The host onboarding form stages its
+ * media in the onboarding package instead of the guide draft. */
+export type MediaRoutes = {
+  upload: (itemId: string) => string;
+  media: (mediaId: string) => string;
+  reorder: string;
+};
+
+export const ADMIN_MEDIA_ROUTES: MediaRoutes = {
+  upload: (itemId) => `/api/admin/items/${itemId}/media/upload`,
+  media: (mediaId) => `/api/admin/media/${mediaId}`,
+  reorder: "/api/admin/media/reorder",
+};
+
 export function blockingMediaQueueCount(
   queue: ReadonlyArray<Pick<QueueEntry, "status">>,
 ): number {
@@ -104,6 +118,8 @@ export const ItemMediaEditor = forwardRef<ItemMediaEditorHandle, {
   onAfterWrite?: () => Promise<void>;
   /** Put the complete request and revision refresh in the host draft queue. */
   serializeWrite?: SerializeMediaWrite;
+  /** Write targets; defaults to the guide-draft admin media routes. */
+  routes?: MediaRoutes;
 }>(function ItemMediaEditor({
   itemId,
   tenantId,
@@ -114,6 +130,7 @@ export const ItemMediaEditor = forwardRef<ItemMediaEditorHandle, {
   onBeforeWrite,
   onAfterWrite,
   serializeWrite,
+  routes = ADMIN_MEDIA_ROUTES,
 }, handleRef) {
   const queryClient = useQueryClient();
   const { isOperator } = useTenantPermissions(hostMode ? "" : tenantId);
@@ -199,7 +216,7 @@ export const ItemMediaEditor = forwardRef<ItemMediaEditorHandle, {
         fd.append("file", entry.file);
         if (entry.isPanorama) fd.append("isPanorama", "true");
         const xhr = new XMLHttpRequest();
-        xhr.open("POST", `/api/admin/items/${target}/media/upload`);
+        xhr.open("POST", routes.upload(target));
         xhr.withCredentials = true;
         xhr.upload.onprogress = (e) => {
           if (e.lengthComputable) patchQueue(entry.key, { pct: Math.round((e.loaded / e.total) * 100) });
@@ -319,7 +336,7 @@ export const ItemMediaEditor = forwardRef<ItemMediaEditorHandle, {
     setBusy(true);
     try {
       const write = async () => {
-        const res = await fetch(`/api/admin/media/${id}`, { method: "DELETE", credentials: "include" });
+        const res = await fetch(routes.media(id), { method: "DELETE", credentials: "include" });
         if (!res.ok && res.status !== 204) throw new Error();
         await refresh();
       };
@@ -340,7 +357,7 @@ export const ItemMediaEditor = forwardRef<ItemMediaEditorHandle, {
     setBusy(true);
     try {
       const write = async () => {
-        const res = await fetch(`/api/admin/media/${m.id}`, {
+        const res = await fetch(routes.media(m.id), {
           method: "PATCH",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
@@ -365,7 +382,7 @@ export const ItemMediaEditor = forwardRef<ItemMediaEditorHandle, {
     setBusy(true);
     try {
       const write = async () => {
-        const res = await fetch(`/api/admin/media/reorder`, {
+        const res = await fetch(routes.reorder, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
@@ -637,6 +654,7 @@ export const ItemMediaEditor = forwardRef<ItemMediaEditorHandle, {
           media={focusEdit}
           frameRatio={frameRatio || "5 / 3"}
           onClose={() => setFocusEdit(null)}
+          routes={routes}
           onBeforeWrite={onBeforeWrite}
           serializeWrite={serializeWrite}
           onSaved={async () => { setFocusEdit(null); await refresh(); }}
@@ -653,7 +671,8 @@ export const ItemMediaEditor = forwardRef<ItemMediaEditorHandle, {
    ne glede na obliko okvirja. Desno predogled v razmerju
    okvirja vnosa — točno to vidi gost.
    ========================================================= */
-function FocusEditor({ media, frameRatio, onClose, onSaved, onBeforeWrite, serializeWrite }: {
+function FocusEditor({ media, frameRatio, onClose, onSaved, onBeforeWrite, serializeWrite, routes = ADMIN_MEDIA_ROUTES }: {
+  routes?: MediaRoutes;
   media: Media;
   frameRatio: string;
   onClose: () => void;
@@ -676,7 +695,7 @@ function FocusEditor({ media, frameRatio, onClose, onSaved, onBeforeWrite, seria
     setSaving(true);
     try {
       const write = async () => {
-        const res = await fetch(`/api/admin/media/${media.id}`, {
+        const res = await fetch(routes.media(media.id), {
           method: "PATCH",
           credentials: "include",
           headers: { "Content-Type": "application/json" },

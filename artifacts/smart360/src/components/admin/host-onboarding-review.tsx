@@ -3,10 +3,23 @@ import { format } from "date-fns";
 import { AlertCircle, Image as ImageIcon, Loader2, UserRoundCog } from "lucide-react";
 import {
   OwnerOnboardingRound,
+  type OwnerPackageChange,
   useGetOwnerOnboarding,
   useOpenOnboarding,
   useReopenOnboarding,
+  useTransferOnboarding,
 } from "@/hooks/use-host-onboarding";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { AdminCard as Card, AdminCardContent as CardContent, AdminCardHeader as CardHeader, CardTitle } from "@/components/ui/card";
 import { AdminButton as Button } from "@/components/ui/button";
 import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
@@ -49,12 +62,125 @@ export function HostDraftStatus({ entry, onOpenEntry }: { entry: HostDraft; onOp
     : <span className="text-muted-foreground">{label}</span>;
 }
 
+function changeValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    return value.map((row) => {
+      const entry = row as { name?: string; phone?: string; price?: string; date?: string; time?: string };
+      return [entry.name, entry.phone, entry.price, entry.date, entry.time].filter(Boolean).join(" · ");
+    }).filter(Boolean).join("\n") || "—";
+  }
+  const entry = value as { title?: string; body?: string };
+  return [entry.title, entry.body].filter(Boolean).join("\n") || "—";
+}
+
+/** Slovenian dual/plural: 1 sprememba prepiše, 2 spremembi prepišeta, 3–4 spremembe prepišejo, 5+ sprememb prepiše. */
+export function overwritesLabel(count: number): string {
+  const mod = count % 100;
+  if (mod === 1) return `${count} sprememba prepiše`;
+  if (mod === 2) return `${count} spremembi prepišeta`;
+  if (mod === 3 || mod === 4) return `${count} spremembe prepišejo`;
+  return `${count} sprememb prepiše`;
+}
+
+function PackageChangeRow({ change }: { change: OwnerPackageChange }) {
+  const compare = change.guide !== null || change.package !== null;
+  return (
+    <li className="rounded-lg border border-[#E8EBE6] bg-white p-3 text-sm" data-testid="package-change">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <b className="min-w-0 break-words">{change.label}</b>
+        {change.guideChangedMeanwhile && (
+          <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">
+            Vodnik se je medtem spremenil
+          </span>
+        )}
+      </div>
+      {compare && (
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase text-[#66716A]">Zdaj v vodniku</p>
+            <p className="whitespace-pre-wrap break-words text-[#66716A]">{changeValue(change.guide)}</p>
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase text-[#157347]">Gostitelj predlaga</p>
+            <p className="whitespace-pre-wrap break-words">{changeValue(change.package)}</p>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function PackageTransfer({ tenantId, round }: { tenantId: string; round: OwnerOnboardingRound }) {
+  const transfer = useTransferOnboarding(tenantId);
+  const pkg = round.package;
+  if (!pkg) {
+    return <p className="text-sm text-muted-foreground">Ta obrazec je bil oddan pred uvedbo pregleda; njegova vsebina je že v vodniku.</p>;
+  }
+  const overwrites = pkg.changes.filter((change) => change.guideChangedMeanwhile).length;
+  return (
+    <section data-testid="package-transfer">
+      <h3 className="font-semibold border-b pb-2 mb-3">Spremembe za vodnik</h3>
+      {pkg.transfer ? (
+        <p className="mb-3 rounded-lg bg-green-50 p-3 text-sm text-green-800">
+          Preneseno v osnutek vodnika {format(new Date(pkg.transfer.appliedAt), "dd. MM. yyyy HH:mm")}. Gostje spremembe vidijo po objavi.
+        </p>
+      ) : pkg.superseded ? (
+        <p className="mb-3 text-sm text-muted-foreground">Obrazec je bil ponovno odprt; te spremembe se prenesejo z novejšo oddajo.</p>
+      ) : round.status !== "submitted" ? (
+        <p className="mb-3 text-sm text-muted-foreground">Gostitelj obrazec še izpolnjuje. Spremembe se v vodnik ne zapišejo, dokler jih ne prenesete.</p>
+      ) : null}
+      {pkg.changes.length ? (
+        <ul className="space-y-2">{pkg.changes.map((change, index) => <PackageChangeRow key={`${change.area}-${index}`} change={change} />)}</ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">Gostitelj ni spremenil vsebine vodnika.</p>
+      )}
+      {round.status === "submitted" && !pkg.transfer && !pkg.superseded && (
+        <div className="mt-4 space-y-2">
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button disabled={transfer.isPending} data-testid="button-transfer-onboarding">
+                {transfer.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Prenesi v vodnik
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent data-testid="dialog-transfer-onboarding">
+              <AlertDialogHeader>
+                <AlertDialogTitle>Prenesem obrazec v vodnik?</AlertDialogTitle>
+                <AlertDialogDescription className="space-y-2 text-left">
+                  <span className="block">Spremembe ({pkg.changes.length}) se zapišejo v osnutek vodnika. Gostje jih vidijo šele po objavi.</span>
+                  {overwrites > 0 && <span className="block font-semibold text-[#121A14]">{overwritesLabel(overwrites)} vsebino, ki se je v vodniku medtem spremenila.</span>}
+                  <span className="block">Prenos je mogoč samo enkrat.</span>
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Prekliči</AlertDialogCancel>
+                <AlertDialogAction onClick={() => transfer.mutate(round.id)} data-testid="button-confirm-transfer">
+                  Prenesi v vodnik
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+          {transfer.error && (
+            <div role="alert" className="text-sm text-[#121A14]">
+              <p className="font-semibold">{transfer.error.message}</p>
+              {transfer.error.missing?.length ? <ul className="mt-1 list-disc pl-5">{transfer.error.missing.map((label) => <li key={label}>{label}</li>)}</ul> : null}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function RoundReview({
   round,
   onOpenEntry,
+  tenantId,
 }: {
   round: OwnerOnboardingRound;
   onOpenEntry: (entry: HostDraft) => void;
+  tenantId?: string;
 }) {
 
   return (
@@ -71,6 +197,8 @@ export function RoundReview({
         <span className="text-sm text-muted-foreground">Krog {round.round}</span>
         <span className="text-sm text-muted-foreground sm:ml-auto">Posodobljeno {format(new Date(round.updatedAt), "dd. MM. yyyy HH:mm")}</span>
       </div>
+
+      {tenantId && <PackageTransfer tenantId={tenantId} round={round} />}
 
       <section>
         <h3 className="font-semibold border-b pb-2 mb-3">Kraji v okolici</h3>
@@ -181,6 +309,7 @@ function HostOnboardingReview({ tenantId }: { tenantId: string }) {
     <CardContent>
       <RoundReview
         round={activeRound}
+        tenantId={tenantId}
         onOpenEntry={openEntry}
       />
     </CardContent>

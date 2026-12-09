@@ -23,6 +23,7 @@ import {
   saveHostOnboarding,
   submitHostOnboarding,
 } from "../lib/hostOnboarding";
+import { transferHostOnboarding } from "../lib/hostOnboardingTransfer";
 import {
   HOST_ONBOARDING_PROVENANCE,
   HOST_ONBOARDING_UNRESOLVED_REASON,
@@ -53,6 +54,7 @@ test("real DB: host creates shared-draft custom Stay and Offer categories withou
       .from(publishedSnapshotsTable).where(eq(publishedSnapshotsTable.tenantId, tenant.id));
     assert.ok(publishedBefore);
     await db.transaction((tx) => createHostOnboardingDraft(tx, tenant.id, host.id));
+    await db.update(tenantsTable).set({ hasUnpublishedChanges: false }).where(eq(tenantsTable.id, tenant.id));
 
     const initial = await currentHostOnboarding(tenant.id, host.id);
     assert.ok(initial);
@@ -84,6 +86,25 @@ test("real DB: host creates shared-draft custom Stay and Offer categories withou
       ?.categories.find((category) => category.label === "Skupna kuhinja");
     assert.match(customStay?.key ?? "", /^host-custom-/);
     assert.match(customOffer?.key ?? "", /^host-custom-/);
+    // Staged in the review package only: the guide gets nothing yet.
+    assert.equal((await db.select().from(categoriesTable).where(inArray(
+      categoriesTable.id,
+      [customStay!.id, customOffer!.id],
+    ))).length, 0);
+    const [cleanTenant] = await db.select({ dirty: tenantsTable.hasUnpublishedChanges })
+      .from(tenantsTable).where(eq(tenantsTable.id, tenant.id));
+    assert.equal(cleanTenant?.dirty, false);
+
+    _setHostOnboardingDeliveryOverride(async () => ({ ok: true, providerMessageId: `test-${marker}` }));
+    const submitted = await submitHostOnboarding(
+      tenant.id, host.id, current.round.round, current.round.revision, current.round.draftData,
+    );
+    assert.equal(submitted.ok, true);
+    const transferred = await transferHostOnboarding(tenant.id, current.round.id);
+    assert.equal(transferred.ok, true, JSON.stringify(transferred));
+    const repeated = await transferHostOnboarding(tenant.id, current.round.id);
+    assert.equal(repeated.ok, false, "a package transfers exactly once");
+
     const rows = await db.select().from(categoriesTable).where(inArray(
       categoriesTable.id,
       [customStay!.id, customOffer!.id],
@@ -138,6 +159,7 @@ test("real DB: host creates shared-draft custom Stay and Offer categories withou
       .from(publishedSnapshotsTable).where(eq(publishedSnapshotsTable.tenantId, tenant.id));
     assert.deepEqual(publishedAfter?.content, publishedBefore.content);
   } finally {
+    _setHostOnboardingDeliveryOverride(null);
     await db.delete(tenantsTable).where(eq(tenantsTable.id, tenant.id));
     await db.delete(hostUsersTable).where(eq(hostUsersTable.id, host.id));
   }
@@ -219,8 +241,25 @@ test("real DB: custom category survives save, uses category tooling, and submits
       { ok: true, alreadySubmitted: false },
     );
 
+    const [explore] = await db.select({ id: sectionsTable.id })
+      .from(sectionsTable)
+      .where(and(eq(sectionsTable.tenantId, tenant.id), eq(sectionsTable.key, "explore")));
+    assert.ok(explore);
+    const hostCustomRows = () => db.select().from(categoriesTable).where(and(
+      eq(categoriesTable.sectionId, explore.id),
+      like(categoriesTable.key, "host-custom-%"),
+    ));
+    // Submit freezes the package; recommendations wait for the transfer.
+    assert.equal((await hostCustomRows()).length, 0);
+    const pendingOwner = await ownerHostOnboarding(tenant.id);
+    assert.equal(pendingOwner?.rounds[0]?.package?.transfer, null);
+    const transferred = await transferHostOnboarding(tenant.id, reloaded.round.id);
+    assert.equal(transferred.ok, true, JSON.stringify(transferred));
+    assert.equal(transferred.ok && transferred.recommendationProcessing.status, "succeeded");
+
     const owner = await ownerHostOnboarding(tenant.id);
     assert.ok(owner);
+    assert.ok(owner.rounds[0]?.package?.transfer);
     const customReview = owner.rounds[0]!.round.recommendationReview
       .filter((entry) => entry.hostCreated);
     assert.equal(customReview.length, 2);
@@ -230,10 +269,6 @@ test("real DB: custom category survives save, uses category tooling, and submits
       entry.categoryId
     ));
 
-    const [explore] = await db.select({ id: sectionsTable.id })
-      .from(sectionsTable)
-      .where(and(eq(sectionsTable.tenantId, tenant.id), eq(sectionsTable.key, "explore")));
-    assert.ok(explore);
     const customCategories = await db.select()
       .from(categoriesTable)
       .where(and(

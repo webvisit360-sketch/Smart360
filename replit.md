@@ -70,6 +70,8 @@ Večnajemniška (multi-tenant) PWA z informacijami za goste turističnih nastani
 
   Ne dodajaj novih funkcij brez izrecne odločitve v matriki in centralnem registru; preveri tudi posamezna polja mešanih PATCH zahtevkov pred kakršnimkoli zapisom. Omejitve na lastni nastanitvi uporabljajo 403 in obstoječi slovenski slog sporočil; globalne skrite operaterske poti in tuji podatki ohranijo zaščitni 404. Starejši tehnični opis je v `docs/security-phase2.md`; pri obsegu dovoljenj velja ta dvonačinska matrika.
 
+- **Obrazec za gostitelja — prenos po pregledu:** shranjevanje in oddaja obrazca nikoli ne pišeta v vodnik. Vsak krog hrani ločen paket (besedila, fotografije, GPX, kategorije); oddaja ga zamrzne. Operater ga pregleda v adminu (zavihek »Obrazec za gostitelja«) in šele gumb »Prenesi v vodnik« ga prenese v osnutek tega gostitelja; gost vidi spremembe šele po Objavi. Prenos je samo operaterski, enkraten in zavrnjen, če obstaja novejši krog.
+
 - Infrastrukturne napake ne smejo biti tihe: zavrnjeno shranjevanje mora ostati jasno označeno, lokalni vnos se ohrani, ponovni poskusi pa ne smejo prikazovati »shranjeno«, dokler spremembe niso potrjene. Osvežitev strani ni rešitev, če bi zavrgla neshranjen vnos.
 
 - `vrsta-dela.md` je edini merodajni seznam dela. Stanje projektne kartice ga ne prekliče ali zaključi; zaključek zahteva produkcijo in v datoteki zahtevani dokaz.

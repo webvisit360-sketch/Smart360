@@ -11,6 +11,8 @@ export type CategoryToolingInput = {
   exploreGroup: string;
   position?: number;
   key?: string;
+  /** Pre-allocated id, e.g. a category staged in a host onboarding package. */
+  id?: string;
 };
 
 /**
@@ -33,6 +35,7 @@ export async function createCategoryWithTooling(
   const [category] = await executor
     .insert(categoriesTable)
     .values({
+      ...(input.id ? { id: input.id } : {}),
       sectionId,
       key: input.key,
       label: sanitizePlain(input.label),

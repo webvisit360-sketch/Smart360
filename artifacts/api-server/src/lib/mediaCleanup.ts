@@ -9,6 +9,7 @@ import {
   cleanupRunsTable,
   publishedSnapshotsTable,
   tenantAnnouncementsTable,
+  hostOnboardingRoundsTable,
   type CleanupRunFile,
 } from "@workspace/db";
 import { desc, eq, isNull, lt, and } from "drizzle-orm";
@@ -117,6 +118,12 @@ async function getReferencedKeys(): Promise<Set<string>> {
   };
   const snapshots = await db.select({ content: publishedSnapshotsTable.content }).from(publishedSnapshotsTable);
   for (const snapshot of snapshots) collectStorageReferenceKeys(snapshot.content, keys);
+  // Host onboarding packages hold staged entry media (and earlier rounds may
+  // still reference files) that are not yet media rows. Every round is
+  // protected, transferred or not, so a package never loses its bytes.
+  const onboardingRounds = await db.select({ draftData: hostOnboardingRoundsTable.draftData })
+    .from(hostOnboardingRoundsTable);
+  for (const round of onboardingRounds) collectStorageReferenceKeys(round.draftData, keys);
   for (const i of itemRows) {
     scan(i.body);
     scan(i.noteText);

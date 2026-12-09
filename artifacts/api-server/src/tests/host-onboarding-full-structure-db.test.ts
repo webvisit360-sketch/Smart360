@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { eq } from "drizzle-orm";
 import { db, itemsTable, publishedSnapshotsTable } from "@workspace/db";
-import { currentHostOnboarding, saveHostOnboarding } from "../lib/hostOnboarding";
+import { currentHostOnboarding, saveHostOnboarding, submitHostOnboarding } from "../lib/hostOnboarding";
+import { _setHostOnboardingDeliveryOverride } from "../lib/hostOnboardingEmail";
+import { transferHostOnboarding } from "../lib/hostOnboardingTransfer";
 import {
   canonicalFixtureDigest,
   cleanupCanonicalOnboardingFixture,
@@ -75,7 +77,7 @@ test("real DB: empty stay entry creation and offer category linkage are canonica
       },
       initial.canonicalRevision,
     );
-    assert.equal(saved.ok, true);
+    assert.equal(saved.ok, true, JSON.stringify(saved));
 
     const reloaded = await currentHostOnboarding(fixture.tenantId, fixture.hostUserId);
     assert.ok(reloaded);
@@ -87,9 +89,36 @@ test("real DB: empty stay entry creation and offer category linkage are canonica
       (item) => item.name === "Gostiteljeva ponudba",
     );
     assert.equal(linkedOffer?.categoryId, fixture.categoryIds.customOffer);
-    const [linkedRow] = await db.select({ categoryId: itemsTable.categoryId })
-      .from(itemsTable).where(eq(itemsTable.id, linkedOffer!.id));
-    assert.equal(linkedRow?.categoryId, fixture.categoryIds.customOffer);
+    const createdEntry = reloaded.round.draftData.canonicalItems!.find((item) =>
+      item.body === "<p>Besedilo gostitelja.</p>"
+    )!;
+    // Nothing reaches the guide before the operator's transfer.
+    const offerRows = () => db.select({ categoryId: itemsTable.categoryId, title: itemsTable.title })
+      .from(itemsTable).where(eq(itemsTable.title, "Gostiteljeva ponudba"));
+    assert.equal((await offerRows()).length, 0);
+    assert.equal((await db.select().from(itemsTable)
+      .where(eq(itemsTable.id, createdEntry.id))).length, 0);
+
+    _setHostOnboardingDeliveryOverride(async () => ({ ok: true, providerMessageId: "test" }));
+    try {
+      const submitted = await submitHostOnboarding(
+        fixture.tenantId, fixture.hostUserId, reloaded.round.round,
+        reloaded.round.revision, reloaded.round.draftData,
+      );
+      assert.equal(submitted.ok, true, JSON.stringify(submitted));
+    } finally {
+      _setHostOnboardingDeliveryOverride(null);
+    }
+    const transferred = await transferHostOnboarding(fixture.tenantId, reloaded.round.id);
+    assert.equal(transferred.ok, true, JSON.stringify(transferred));
+
+    const linkedRows = await offerRows();
+    assert.equal(linkedRows.length, 1);
+    assert.equal(linkedRows[0]?.categoryId, fixture.categoryIds.customOffer);
+    const [entryRow] = await db.select({ categoryId: itemsTable.categoryId, body: itemsTable.body })
+      .from(itemsTable).where(eq(itemsTable.id, createdEntry.id));
+    assert.equal(entryRow?.categoryId, fixture.categoryIds.emptyCustomStay);
+    assert.equal(entryRow?.body, "<p>Besedilo gostitelja.</p>");
 
     const [snapshot] = await db.select({ content: publishedSnapshotsTable.content })
       .from(publishedSnapshotsTable)

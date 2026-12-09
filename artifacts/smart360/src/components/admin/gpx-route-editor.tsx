@@ -14,6 +14,18 @@ type Props = {
   /** Refresh data after a persisted change. */
   onAfterWrite?: (route: GpxRoute | null) => Promise<unknown> | void;
   disabled?: boolean;
+  /** Write targets; defaults to the guide-draft item GPX routes. */
+  api?: GpxApi;
+};
+
+export type GpxApi = {
+  upload: (itemId: string, input: { file: File; activity: GpxActivity }) => Promise<GpxRoute>;
+  remove: (itemId: string) => Promise<unknown>;
+};
+
+const ADMIN_GPX_API: GpxApi = {
+  upload: (itemId, input) => uploadItemGpx(itemId, input) as Promise<GpxRoute>,
+  remove: (itemId) => deleteItemGpx(itemId),
 };
 
 const ACTIVITY_LABEL: Record<GpxActivity, string> = { cycling: "Kolesarjenje", hiking: "Pohodništvo", running: "Tek" };
@@ -34,7 +46,7 @@ function errorText(error: unknown): string {
   return "Shranjevanje GPX ni uspelo. Preverite povezavo in poskusite znova.";
 }
 
-export function GpxRouteEditor({ itemId, initialRoute = null, onBeforeWrite, serializeWrite, onAfterWrite, disabled }: Props) {
+export function GpxRouteEditor({ itemId, initialRoute = null, onBeforeWrite, serializeWrite, onAfterWrite, disabled, api = ADMIN_GPX_API }: Props) {
   const [route, setRoute] = useState<GpxRoute | null>(initialRoute);
   const [activity, setActivity] = useState<GpxActivity | "">(initialRoute?.activity ?? "");
   const [file, setFile] = useState<File | null>(null);
@@ -69,7 +81,7 @@ export function GpxRouteEditor({ itemId, initialRoute = null, onBeforeWrite, ser
     setBusy("upload");
     localWrite.current = true;
     try {
-      const next = await run(() => uploadItemGpx(itemId, { file, activity }));
+      const next = await run(() => api.upload(itemId, { file, activity }));
       setRoute(next);
       setActivity(next.activity);
       setFile(null);
@@ -91,7 +103,7 @@ export function GpxRouteEditor({ itemId, initialRoute = null, onBeforeWrite, ser
     setBusy("delete");
     localWrite.current = true;
     try {
-      await run(() => deleteItemGpx(itemId));
+      await run(() => api.remove(itemId));
       setRoute(null);
       setSuccess("GPX sled je odstranjena.");
       await onAfterWrite?.(null);

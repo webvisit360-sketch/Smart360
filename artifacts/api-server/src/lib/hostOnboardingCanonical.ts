@@ -415,12 +415,13 @@ async function applyCanonicalItems(
   tx: Transaction,
   tenantId: string,
   rows: NonNullable<Patch["canonicalItems"]>,
+  createdIds: ReadonlySet<string>,
 ) {
   const incomingIds = rows.map((row) => row.id);
   if (incomingIds.length !== new Set(incomingIds).size) {
     throw new Error("Kanonični elementi vsebujejo podvojen ID.");
   }
-  const persistedIds = incomingIds.filter((id) => uuidPattern.test(id));
+  const persistedIds = incomingIds.filter((id) => uuidPattern.test(id) && !createdIds.has(id));
   const owned = persistedIds.length
     ? await tx.select({ id: itemsTable.id }).from(itemsTable)
         .innerJoin(categoriesTable, eq(itemsTable.categoryId, categoriesTable.id))
@@ -437,7 +438,8 @@ async function applyCanonicalItems(
   for (const row of rows) {
     // gpxRoute is a server-owned projection. Deliberately do not persist it
     // from canonical form data, whether omitted, null, stale, or forged.
-    if (!uuidPattern.test(row.id)) {
+    const created = createdIds.has(row.id);
+    if (created || !uuidPattern.test(row.id)) {
       const [target] = await tx.select({
         categoryId: categoriesTable.id,
         categoryKey: categoriesTable.key,
@@ -460,10 +462,31 @@ async function applyCanonicalItems(
         throw new Error("Nova vsebina ne pripada kategoriji nastanitve.");
       }
       await tx.insert(itemsTable).values({
+        // A package entry keeps its pre-allocated id so staged media and GPX
+        // attach to the same row after the operator's transfer.
+        ...(created ? { id: row.id } : {}),
         categoryId: target.categoryId,
         title: row.title || target.categoryLabel,
         body: row.body || null,
         price: row.price || null,
+        ...(created ? {
+          priceUnit: row.priceUnit || null,
+          phone: row.phone || null,
+          website: row.website || null,
+          mapQuery: row.mapQuery || null,
+          difficulty: row.difficulty || null,
+          duration: row.duration || null,
+          distance: row.distance || null,
+          noteType: row.noteType || null,
+          noteText: row.noteText || null,
+          bullets: row.bullets,
+          tint: row.tint || null,
+          frame: row.frame || null,
+          orderEnabled: row.orderEnabled,
+          soldOut: row.soldOut,
+          producerName: row.producerName || null,
+          producerNote: row.producerNote || null,
+        } : {}),
         position: sql<number>`(select coalesce(max(${itemsTable.position}), -1) + 1 from ${itemsTable} where ${itemsTable.categoryId} = ${target.categoryId})`,
         isVisible: row.isVisible,
       });
@@ -498,12 +521,13 @@ export async function applyCanonicalHostOnboardingPatch(
   tx: Transaction,
   tenantId: string,
   patch: Patch,
+  options: { createdItemIds?: ReadonlySet<string> } = {},
 ): Promise<void> {
   // Apply the complete rich/opaque item view first. Named onboarding fields
   // below intentionally win when both representations are present in a full
   // submit payload.
   if (patch.canonicalItems !== undefined) {
-    await applyCanonicalItems(tx, tenantId, patch.canonicalItems);
+    await applyCanonicalItems(tx, tenantId, patch.canonicalItems, options.createdItemIds ?? new Set());
   }
   const tenantUpdates: Partial<typeof tenantsTable.$inferInsert> = {};
   if (patch.accommodationName !== undefined) tenantUpdates.name = patch.accommodationName;

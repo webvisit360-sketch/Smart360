@@ -167,13 +167,16 @@ test("actor gate classifies all onboarding routes without tenant identity from b
   const ownerRoutes = onboarding.filter((route) =>
     route.path.startsWith("/admin/tenants/"),
   );
-  assert.equal(hostRoutes.length, 10);
+  assert.equal(hostRoutes.length, 16);
   assert.ok(hostRoutes.every((route) => route.binding.kind === "host-self"));
   const categoryCreate = hostRoutes.find((route) =>
     route.method === "post" && route.path === "/admin/host/onboarding/categories"
   );
   assert.equal(categoryCreate?.binding.kind, "host-self");
-  assert.equal(ownerRoutes.length, 4);
+  assert.equal(ownerRoutes.length, 5);
+  assert.ok(ownerRoutes.some((route) =>
+    route.method === "post" && route.path === "/admin/tenants/:id/host/onboarding/:roundId/transfer"
+  ), "only the operator may transfer a host package into the guide");
   assert.ok(ownerRoutes.every((route) => route.binding.kind === "owner-only"));
   const pin = ADMIN_ROUTE_REGISTRY.find((route) =>
     route.method === "post" && route.path === "/admin/items/:id/coordinates"

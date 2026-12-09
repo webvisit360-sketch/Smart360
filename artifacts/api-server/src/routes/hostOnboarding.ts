@@ -14,6 +14,7 @@ import {
   itemsTable,
   mediaTable,
   tenantsTable,
+  type HostOnboardingCanonicalItem,
   type HostOnboardingData,
 } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
@@ -21,6 +22,8 @@ import { requireAdmin } from "../lib/adminAuth";
 import {
   currentHostOnboarding,
   createHostOnboardingCategory,
+  mutateHostPackage,
+  type PackageMutation,
   hostCustomCategoriesAreSubmittable,
   openHostOnboarding,
   ownerHostOnboarding,
@@ -44,7 +47,19 @@ import {
   safeDatabaseErrorDiagnostic,
   safeRequestId,
 } from "../lib/infrastructureDiagnostics";
-import { storePhotoVariants } from "./storage";
+import {
+  admitTenantUpload,
+  itemMediaUploadMiddleware,
+  mediaBaseName,
+  storeItemMediaFile,
+} from "./storage";
+import { gpxActivity, gpxUploadMiddleware, storeGpxUpload } from "./gpx";
+import {
+  packageItem,
+  withStagedMedia,
+  type PackageData,
+} from "../lib/hostOnboardingPackage";
+import { transferHostOnboarding } from "../lib/hostOnboardingTransfer";
 
 const router: IRouter = Router();
 const storage = new ObjectStorageService();
@@ -182,64 +197,14 @@ export function hostDto(result: NonNullable<Awaited<ReturnType<typeof currentHos
       order,
     })),
     contentSections: result.contentSections,
-    photos: result.photos.map((photo) => {
-      const mediaId = round.draftData.media?.find((media) =>
-        media.url.includes(`onboarding-${photo.id}.jpg`)
-      )?.id;
-      return photoDto(photo, `/api/admin/host/onboarding/photos/${photo.id}`, mediaId);
-    }),
+    // Property photos stay private until the operator's transfer.
+    photos: result.photos.map((photo) =>
+      photoDto(photo, `/api/admin/host/onboarding/photos/${photo.id}`)
+    ),
     updatedAt: round.updatedAt.toISOString(),
     submittedAt: round.submittedAt?.toISOString() ?? null,
     recommendationProcessing: recommendationProcessingStatus(round.targetReview),
   };
-}
-
-const onboardingPhotoProvenance = (photoId: string) =>
-  JSON.stringify({ source: "host-onboarding", photoId });
-
-async function materializeReadyPhoto(
-  tenantId: string,
-  photo: typeof hostOnboardingPhotosTable.$inferSelect,
-): Promise<void> {
-  const provenanceJson = onboardingPhotoProvenance(photo.id);
-  const [existing] = await db.select({ id: mediaTable.id }).from(mediaTable)
-    .where(and(
-      eq(mediaTable.tenantId, tenantId),
-      eq(mediaTable.provenanceJson, provenanceJson),
-    )).limit(1);
-  if (existing) return;
-  const [tenant] = await db.select({ slug: tenantsTable.slug }).from(tenantsTable)
-    .where(eq(tenantsTable.id, tenantId)).limit(1);
-  if (!tenant) throw new Error("missing_tenant");
-  const source = await storage.getObjectEntityFile(photo.objectPath);
-  const [bytes] = await source.download();
-  const name = `onboarding-${photo.id}.jpg`;
-  await storePhotoVariants(tenant.slug, name, bytes);
-  await db.transaction(async (tx) => {
-    const itemId = await ensureHostOnboardingGalleryItem(tx, tenantId);
-    await tx.execute(sql`SELECT 1 FROM ${itemsTable} WHERE ${itemsTable.id} = ${itemId} FOR UPDATE`);
-    const [duplicate] = await tx.select({ id: mediaTable.id }).from(mediaTable)
-      .where(and(
-        eq(mediaTable.tenantId, tenantId),
-        eq(mediaTable.provenanceJson, provenanceJson),
-      )).limit(1);
-    if (duplicate) return;
-    await tx.insert(mediaTable).values({
-      itemId,
-      tenantId,
-      url: `/api/storage/img/${tenant.slug}/${name}`,
-      alt: photo.fileName,
-      kind: "image",
-      width: photo.width,
-      height: photo.height,
-      provenanceProvider: "host-onboarding",
-      provenanceFile: photo.objectPath,
-      provenanceJson,
-      position: sql<number>`(select coalesce(max(${mediaTable.position}), -1) + 1 from ${mediaTable} where ${mediaTable.itemId} = ${itemId})`,
-    });
-    await tx.update(tenantsTable).set({ hasUnpublishedChanges: true })
-      .where(eq(tenantsTable.id, tenantId));
-  });
 }
 
 router.get("/admin/host/onboarding", async (req, res): Promise<void> => {
@@ -406,6 +371,13 @@ async function save(req: Request, res: Response): Promise<void> {
           ...failureDetails(req, reasonCode),
           currentRevision: result.currentRevision,
         },
+      );
+    } else if (result.kind === "invalid") {
+      fail(
+        res,
+        400,
+        "Podatki obrazca niso veljavni.",
+        failureDetails(req, "validation_failed"),
       );
     } else {
       fail(
@@ -897,7 +869,7 @@ router.post("/admin/host/onboarding/submit", async (req, res): Promise<void> => 
       ? "stale_revision"
       : result.kind === "missing"
         ? "session_unavailable"
-        : result.kind === "invalid_custom_category" || result.kind === "wrong_round"
+        : result.kind === "invalid_custom_category" || result.kind === "wrong_round" || result.kind === "invalid"
           ? "validation_failed"
           : "submit_failed";
     req.log.warn(
@@ -916,8 +888,9 @@ router.post("/admin/host/onboarding/submit", async (req, res): Promise<void> => 
       stale: "Osnutek je bil medtem spremenjen. Osvežite obrazec in poskusite znova.",
       photo_uploading: "Počakajte, da se nalaganje fotografij konča.",
       invalid_custom_category: "Vnesite ime svoje kategorije ali odstranite njene vnose.",
+      invalid: "Podatki obrazca niso veljavni.",
     } as const;
-    fail(res, result.kind === "missing" ? 404 : 409, messages[result.kind], {
+    fail(res, result.kind === "missing" ? 404 : result.kind === "invalid" ? 400 : 409, messages[result.kind], {
       ...failureDetails(
         req,
         reasonCode,
@@ -1115,7 +1088,6 @@ router.post("/admin/host/onboarding/photos/:photoId/complete", async (req, res):
       fail(res, 404, "Fotografija ne obstaja.");
       return;
     }
-    await materializeReadyPhoto(actor.tenantId, updated);
     res.json(photoDto(updated, `/api/admin/host/onboarding/photos/${updated.id}`));
   } catch (error) {
     for (const path of [rawPath, finalPath]) {
@@ -1153,12 +1125,6 @@ router.delete("/admin/host/onboarding/photos/:photoId", async (req, res): Promis
     fail(res, 409, "Oddane fotografije ni mogoče odstraniti.");
     return;
   }
-  await db.delete(mediaTable).where(and(
-    eq(mediaTable.tenantId, actor.tenantId),
-    eq(mediaTable.provenanceJson, onboardingPhotoProvenance(photo.id)),
-  ));
-  await db.update(tenantsTable).set({ hasUnpublishedChanges: true })
-    .where(eq(tenantsTable.id, actor.tenantId));
   const file = await storage.getObjectEntityFile(photo.objectPath).catch(() => null);
   if (file) await file.delete({ ignoreNotFound: true });
   const counterpart = hostOnboardingObjectCounterpart(photo.objectPath);
@@ -1220,12 +1186,13 @@ router.get(
     res.json({
       tenantId: result.tenant.id,
       tenantName: result.tenant.name,
-      rounds: result.rounds.map(({ round, photos, events }) => ({
+      rounds: result.rounds.map(({ round, photos, events, package: pkg }) => ({
         id: round.id,
         round: round.round,
         revision: round.revision,
         status: round.status,
         data: round.draftData,
+        package: pkg,
         targetReview: round.targetReview,
         recommendations: round.recommendationReview.filter((entry) => !entry.hostCreated),
         customCategories: round.draftData.customCategories
@@ -1325,6 +1292,290 @@ router.get(
     const tenantId = tenantIdParam(req, res);
     if (!tenantId) return;
     await streamPhoto(req, res, tenantId);
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Review-package entry media and GPX. Files are stored immediately (as in the
+// guide editor) but only the package references them; no media row or item
+// field changes until the operator's transfer.
+// ---------------------------------------------------------------------------
+
+/** The shared media/GPX editors read `error`; the host form reads `message`. */
+function mediaFail(res: Response, status: number, message: string) {
+  res.status(status).json({ message, error: message });
+}
+
+function packageFail(res: Response, outcome: { status: number; message: string }) {
+  mediaFail(res, outcome.status, outcome.message);
+}
+
+type GpxRoute = NonNullable<HostOnboardingCanonicalItem["gpxRoute"]>;
+
+router.post(
+  "/admin/host/onboarding/items/:itemId/media/upload",
+  itemMediaUploadMiddleware,
+  async (req, res): Promise<void> => {
+    const actor = hostActor(req, res);
+    if (!actor) return;
+    const itemId = String(req.params["itemId"] ?? "");
+    if (!req.file) {
+      mediaFail(res, 400, "Izberite datoteko.");
+      return;
+    }
+    const current = await currentHostOnboarding(actor.tenantId, actor.hostUserId);
+    const item = current?.round.draftData.canonicalItems?.find((row) => row.id === itemId);
+    if (!current || current.round.status !== "draft" || !item) {
+      mediaFail(res, 404, "Vnos ne obstaja v obrazcu.");
+      return;
+    }
+    const [tenant] = await db.select({ slug: tenantsTable.slug, quotaBytes: tenantsTable.mediaQuotaBytes })
+      .from(tenantsTable).where(eq(tenantsTable.id, actor.tenantId)).limit(1);
+    if (!tenant) {
+      mediaFail(res, 404, "Namestitev ne obstaja.");
+      return;
+    }
+    const admission = await admitTenantUpload(actor.tenantId, tenant.quotaBytes, req.file.size);
+    if (!admission.ok) {
+      mediaFail(res, 400, "Prostor za medije te namestitve je poln. Novo nalaganje ni mogoče.");
+      return;
+    }
+    res.once("finish", admission.release);
+    const siblings = (current.round.draftData.media ?? []).filter((row) => row.itemId === itemId).length;
+    const isPanorama = req.body?.isPanorama === "true";
+    const stored = await storeItemMediaFile(
+      tenant.slug,
+      mediaBaseName(tenant.slug, item.title || null, siblings + 1),
+      req.file,
+      isPanorama,
+    );
+    if (!stored.ok) {
+      if (stored.status >= 500) req.log.error({ err: stored.cause }, "host package media upload failed");
+      mediaFail(res, stored.status, stored.error);
+      return;
+    }
+    const outcome = await mutateHostPackage(actor.tenantId, actor.hostUserId, (pkg) => {
+      if (!packageItem(pkg, itemId)) return { ok: false, status: 404, message: "Vnos ne obstaja v obrazcu." };
+      const { data, media } = withStagedMedia(pkg, {
+        itemId,
+        kind: stored.video ? "video" : "image",
+        isPanorama: !stored.video && isPanorama,
+        url: stored.url,
+        posterUrl: stored.posterUrl,
+        durationSec: stored.durationSec,
+        width: stored.width,
+        height: stored.height,
+      });
+      return { ok: true, data, result: media };
+    });
+    if (!outcome.ok) {
+      packageFail(res, outcome);
+      return;
+    }
+    res.status(201).json(outcome.result);
+  },
+);
+
+type HostMediaPatch = { isPanorama?: boolean; focusX?: number; focusY?: number; alt?: string };
+
+function parseHostMediaPatch(body: unknown): HostMediaPatch | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const input = body as Record<string, unknown>;
+  const out: HostMediaPatch = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (key === "isPanorama" && typeof value === "boolean") out.isPanorama = value;
+    else if ((key === "focusX" || key === "focusY") && Number.isInteger(value) &&
+      (value as number) >= 0 && (value as number) <= 100) out[key] = value as number;
+    else if (key === "alt" && typeof value === "string" && value.length <= 500) out.alt = value;
+    else return null;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+router.patch("/admin/host/onboarding/media/:mediaId", async (req, res): Promise<void> => {
+  const actor = hostActor(req, res);
+  if (!actor) return;
+  const mediaId = String(req.params["mediaId"] ?? "");
+  const parsed = parseHostMediaPatch(req.body);
+  if (!parsed) {
+    mediaFail(res, 400, "Podatki niso veljavni.");
+    return;
+  }
+  const outcome = await mutateHostPackage(actor.tenantId, actor.hostUserId, (pkg) => {
+    const media = pkg.media ?? [];
+    const at = media.findIndex((row) => row.id === mediaId);
+    if (at < 0) return { ok: false, status: 404, message: "Predstavnost ne obstaja." };
+    const row = media[at]!;
+    if (parsed.isPanorama && row.kind !== "image") {
+      return { ok: false, status: 400, message: "Panorama mora biti fotografija vnosa." };
+    }
+    const next = [...media];
+    next[at] = { ...row, ...parsed };
+    return { ok: true, data: { ...pkg, media: next }, result: next[at] };
+  });
+  if (!outcome.ok) {
+    packageFail(res, outcome);
+    return;
+  }
+  res.json(outcome.result);
+});
+
+router.delete("/admin/host/onboarding/media/:mediaId", async (req, res): Promise<void> => {
+  const actor = hostActor(req, res);
+  if (!actor) return;
+  const mediaId = String(req.params["mediaId"] ?? "");
+  const outcome = await mutateHostPackage(actor.tenantId, actor.hostUserId, (pkg) => {
+    if (!(pkg.media ?? []).some((row) => row.id === mediaId)) {
+      return { ok: false, status: 404, message: "Predstavnost ne obstaja." };
+    }
+    const inGuide = (pkg.staging.baseline.media ?? []).some((row) => row.id === mediaId);
+    return {
+      ok: true,
+      data: {
+        ...pkg,
+        media: (pkg.media ?? []).filter((row) => row.id !== mediaId),
+        staging: {
+          ...pkg.staging,
+          stagedMediaIds: pkg.staging.stagedMediaIds.filter((id) => id !== mediaId),
+          deleted: {
+            ...pkg.staging.deleted,
+            media: inGuide && !pkg.staging.deleted.media.includes(mediaId)
+              ? [...pkg.staging.deleted.media, mediaId]
+              : pkg.staging.deleted.media,
+          },
+        },
+      },
+    };
+  });
+  if (!outcome.ok) {
+    packageFail(res, outcome);
+    return;
+  }
+  res.status(204).end();
+});
+
+
+router.post("/admin/host/onboarding/media/reorder", async (req, res): Promise<void> => {
+  const actor = hostActor(req, res);
+  if (!actor) return;
+  const ids: unknown = (req.body as { ids?: unknown } | undefined)?.ids;
+  if (
+    !Array.isArray(ids) || !ids.length || ids.length > 200 ||
+    !ids.every((id) => typeof id === "string") || new Set(ids).size !== ids.length
+  ) {
+    mediaFail(res, 400, "Vrstni red ni veljaven.");
+    return;
+  }
+  const outcome = await mutateHostPackage(actor.tenantId, actor.hostUserId, (pkg) => {
+    const media = pkg.media ?? [];
+    const rows = ids.map((id) => media.find((row) => row.id === id));
+    const parents = new Set(rows.map((row) => row?.itemId));
+    if (rows.some((row) => !row) || parents.size !== 1) {
+      return { ok: false, status: 400, message: "Predstavnost mora pripadati istemu vnosu." };
+    }
+    const position = new Map(ids.map((id, index) => [id, index]));
+    return {
+      ok: true,
+      data: {
+        ...pkg,
+        media: media.map((row) => position.has(row.id) ? { ...row, position: position.get(row.id)! } : row),
+      },
+    };
+  });
+  if (!outcome.ok) {
+    packageFail(res, outcome);
+    return;
+  }
+  res.json({ ok: true });
+});
+
+function setPackageGpx(itemId: string, route: GpxRoute | null) {
+  return (pkg: PackageData): PackageMutation => {
+    if (!packageItem(pkg, itemId)) return { ok: false, status: 404, message: "Vnos ne obstaja v obrazcu." };
+    return {
+      ok: true,
+      result: route,
+      data: {
+        ...pkg,
+        canonicalItems: (pkg.canonicalItems ?? []).map((row) =>
+          row.id === itemId ? { ...row, gpxRoute: route } : row
+        ),
+        staging: { ...pkg.staging, gpx: { ...pkg.staging.gpx, [itemId]: route } },
+      },
+    };
+  };
+}
+
+router.post(
+  "/admin/host/onboarding/items/:itemId/gpx",
+  gpxUploadMiddleware,
+  async (req, res): Promise<void> => {
+    const actor = hostActor(req, res);
+    if (!actor) return;
+    const itemId = String(req.params["itemId"] ?? "");
+    const activity = gpxActivity(req.body?.activity);
+    if (!req.file || !req.file.buffer.length || !activity) {
+      mediaFail(res, 400, "Izberite datoteko GPX in dejavnost (kolesarjenje, pohodništvo ali tek).");
+      return;
+    }
+    const current = await currentHostOnboarding(actor.tenantId, actor.hostUserId);
+    if (!current || current.round.status !== "draft" ||
+        !current.round.draftData.canonicalItems?.some((row) => row.id === itemId)) {
+      mediaFail(res, 404, "Vnos ne obstaja v obrazcu.");
+      return;
+    }
+    const stored = await storeGpxUpload(req.file, activity, actor.tenantId);
+    if (!stored.ok) {
+      if (stored.status >= 500) req.log.error({ error: stored.cause }, "host package GPX upload failed");
+      mediaFail(res, stored.status, stored.error);
+      return;
+    }
+    const outcome = await mutateHostPackage(actor.tenantId, actor.hostUserId, setPackageGpx(itemId, stored.route));
+    if (!outcome.ok) {
+      await stored.object.delete({ ignoreNotFound: true }).catch(() => undefined);
+      packageFail(res, outcome);
+      return;
+    }
+    res.json(stored.route);
+  },
+);
+
+router.delete("/admin/host/onboarding/items/:itemId/gpx", async (req, res): Promise<void> => {
+  const actor = hostActor(req, res);
+  if (!actor) return;
+  const itemId = String(req.params["itemId"] ?? "");
+  const outcome = await mutateHostPackage(actor.tenantId, actor.hostUserId, setPackageGpx(itemId, null));
+  if (!outcome.ok) {
+    packageFail(res, outcome);
+    return;
+  }
+  res.status(204).end();
+});
+
+router.post(
+  "/admin/tenants/:id/host/onboarding/:roundId/transfer",
+  requireAdmin,
+  async (req, res): Promise<void> => {
+    const tenantId = tenantIdParam(req, res);
+    if (!tenantId) return;
+    const roundId = String(req.params["roundId"] ?? "");
+    if (!UUID_RE.test(roundId)) {
+      fail(res, 404, "Obrazec ne obstaja.");
+      return;
+    }
+    let result;
+    try {
+      result = await transferHostOnboarding(tenantId, roundId);
+    } catch (error) {
+      req.log.error({ err: error }, "host onboarding transfer failed");
+      fail(res, 500, "Prenos v vodnik ni uspel. Vodnik ni bil spremenjen.");
+      return;
+    }
+    if (!result.ok) {
+      fail(res, result.status, result.message, result.missing ? { missing: result.missing } : undefined);
+      return;
+    }
+    res.json(result);
   },
 );
 

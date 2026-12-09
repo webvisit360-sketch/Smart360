@@ -12,6 +12,7 @@ import { ensureTenantPublication, readPublishedContent } from "../lib/publishedS
 import { buildTenantContent } from "../lib/contentTree";
 import { currentHostOnboarding, ownerHostOnboarding, submitHostOnboarding } from "../lib/hostOnboarding";
 import { _setHostOnboardingDeliveryOverride } from "../lib/hostOnboardingEmail";
+import { transferHostOnboarding } from "../lib/hostOnboardingTransfer";
 import {
   cleanupCanonicalOnboardingFixture, createCanonicalOnboardingFixture,
 } from "./helpers/canonicalOnboardingFixture";
@@ -204,8 +205,14 @@ test("host submit persists statuses, retries without duplication, and operator p
       })) },
       opened.canonicalRevision, dependencies,
     );
-    assert.equal(submitted.ok && submitted.recommendationProcessing?.status, "succeeded",
+    // Submit freezes the package; host recommendations wait for the transfer.
+    assert.equal(submitted.ok && submitted.recommendationProcessing?.status, "pending",
       JSON.stringify(submitted));
+    assert.equal((await db.select().from(itemsTable)
+      .where(eq(itemsTable.categoryId, category.id))).filter(row => row.title === clean).length, 0);
+    const transferred = await transferHostOnboarding(fixture.tenantId, opened.round.id, dependencies);
+    assert.equal(transferred.ok && transferred.recommendationProcessing.status, "succeeded",
+      JSON.stringify(transferred));
     const owner = await ownerHostOnboarding(fixture.tenantId);
     const review = owner?.rounds[0]?.round.recommendationReview ?? [];
     assert.deepEqual(review.map(row => row.materializationStatus),

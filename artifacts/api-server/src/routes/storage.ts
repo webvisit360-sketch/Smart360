@@ -358,6 +358,88 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: VIDEO_MAX_BYTES },
 });
+/** Multipart "file" field for one entry photo/video (shared by host package uploads). */
+export const itemMediaUploadMiddleware = upload.single("file");
+
+export type StoredItemMedia =
+  | {
+      ok: true;
+      video: boolean;
+      url: string;
+      posterUrl: string | null;
+      durationSec: number | null;
+      width: number | null;
+      height: number | null;
+    }
+  | { ok: false; status: number; error: string; cause?: unknown };
+
+/**
+ * Validates and stores one entry photo/video in public object storage. Shared
+ * by the guide-draft upload and the host onboarding package upload, so both
+ * produce identical variants; neither touches the database here.
+ */
+export async function storeItemMediaFile(
+  slug: string,
+  base: string,
+  file: Express.Multer.File,
+  isPanorama: boolean,
+): Promise<StoredItemMedia> {
+  const video = isVideoUpload(file);
+  if (video && isPanorama) {
+    return { ok: false, status: 400, error: "Panorama mora biti fotografija, ne video." };
+  }
+  if (video) {
+    try {
+      const out = await withVideoLock(() =>
+        storeVideo(slug, base, file.buffer, file.originalname),
+      );
+      return {
+        ok: true, video: true, url: out.url, posterUrl: out.posterUrl,
+        durationSec: out.durationSec, width: out.width, height: out.height,
+      };
+    } catch (err) {
+      const status = (err as { status?: number }).status ?? 500;
+      return {
+        ok: false,
+        status,
+        cause: err,
+        error: status === 400
+          ? (err as Error).message
+          : "Obdelava videa ni uspela. Podprti so mp4, webm in mov do 100 MB in 3 minute.",
+      };
+    }
+  }
+  let width: number;
+  let height: number;
+  // Reject non-images / corrupt files with a 400 before touching storage.
+  try {
+    const meta = await inspectPhoto(file.buffer, isPanorama);
+    const dimensions = orientedImageDimensions(meta);
+    if (!dimensions || dimensions.width <= 0 || dimensions.height <= 0) {
+      return { ok: false, status: 400, error: "Neveljavna ali prevelika slika." };
+    }
+    width = dimensions.width;
+    height = dimensions.height;
+  } catch {
+    return {
+      ok: false,
+      status: 400,
+      error: isPanorama
+        ? "Panorama ni veljavna slika ali presega 160 milijonov pik. Izvozite manjšo sliko (največ 100 MB)."
+        : "Slika ni veljavna ali presega 60 milijonov pik. Za panoramo uporabite Dodaj panoramo (največ 160 milijonov pik, 100 MB).",
+    };
+  }
+  const name = `${base}.jpg`;
+  try {
+    await storePhotoVariants(slug, name, file.buffer, false, isPanorama);
+  } catch (err) {
+    return { ok: false, status: 500, error: "Upload failed", cause: err };
+  }
+  return {
+    ok: true, video: false, url: `/api/storage/img/${slug}/${name}`,
+    posterUrl: null, durationSec: null, width, height,
+  };
+}
 
 /** All slugs a tenant has ever had — media objects stay under old prefixes. */
 async function tenantSlugs(tenantId: string): Promise<string[]> {
@@ -431,68 +513,14 @@ router.post(
       .where(eq(mediaTable.itemId, itemId))) as [{ n: number }];
     const base = mediaBaseName(row.slug, itemTitle ?? null, Number(seq));
 
-    const video = isVideoUpload(req.file);
     const isPanorama = req.body.isPanorama === "true";
-    if (video && isPanorama) {
-      res.status(400).json({ error: "Panorama mora biti fotografija, ne video." });
+    const stored = await storeItemMediaFile(row.slug, base, req.file, isPanorama);
+    if (!stored.ok) {
+      if (stored.status >= 500) req.log.error({ err: stored.cause }, "item media upload failed");
+      res.status(stored.status).json({ error: stored.error });
       return;
     }
-    let url: string;
-    let posterUrl: string | null = null;
-    let durationSec: number | null = null;
-    let mediaWidth: number | null = null;
-    let mediaHeight: number | null = null;
-    if (video) {
-      try {
-        const file = req.file;
-        const out = await withVideoLock(() =>
-          storeVideo(row.slug, base, file.buffer, file.originalname),
-        );
-        url = out.url;
-        posterUrl = out.posterUrl;
-        durationSec = out.durationSec;
-        mediaWidth = out.width;
-        mediaHeight = out.height;
-      } catch (err) {
-        const status = (err as { status?: number }).status ?? 500;
-        req.log.error({ err }, "video upload failed");
-        res.status(status).json({
-          error: status === 400
-            ? (err as Error).message
-            : "Obdelava videa ni uspela. Podprti so mp4, webm in mov do 100 MB in 3 minute.",
-        });
-        return;
-      }
-    } else {
-      // Reject non-images / corrupt files with a 400 before touching storage.
-      try {
-        const meta = await inspectPhoto(req.file.buffer, isPanorama);
-        const dimensions = orientedImageDimensions(meta);
-        if (
-          !dimensions ||
-          dimensions.width <= 0 || dimensions.height <= 0
-        ) {
-          res.status(400).json({ error: "Neveljavna ali prevelika slika." });
-          return;
-        }
-        mediaWidth = dimensions.width;
-        mediaHeight = dimensions.height;
-      } catch {
-        res.status(400).json({ error: isPanorama
-          ? "Panorama ni veljavna slika ali presega 160 milijonov pik. Izvozite manjšo sliko (največ 100 MB)."
-          : "Slika ni veljavna ali presega 60 milijonov pik. Za panoramo uporabite Dodaj panoramo (največ 160 milijonov pik, 100 MB)." });
-        return;
-      }
-      const name = `${base}.jpg`;
-      try {
-        await storePhotoVariants(row.slug, name, req.file.buffer, false, isPanorama);
-      } catch (err) {
-        req.log.error({ err }, "photo upload failed");
-        res.status(500).json({ error: "Upload failed" });
-        return;
-      }
-      url = `/api/storage/img/${row.slug}/${name}`;
-    }
+    const { video, url, posterUrl, durationSec, width: mediaWidth, height: mediaHeight } = stored;
     // Atomic position allocation: wrap in a transaction and lock the item row
     // with SELECT … FOR UPDATE so that concurrent uploads for the same item
     // serialise here. Without the lock every concurrent INSERT reads the same
