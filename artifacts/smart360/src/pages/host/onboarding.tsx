@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, useCallback } from "react";
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback } from "react";
 import { GpxRouteEditor } from "@/components/admin/gpx-route-editor";
 import type { GpxRoute } from "@/lib/gpx-route";
 import { useLocation } from "wouter";
-import { AlertTriangle, Loader2, Trash2, CheckCircle2, UploadCloud, X, LogOut, MapPin, Plus } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Loader2, Trash2, CheckCircle2, UploadCloud, X, LogOut, MapPin, Plus } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useGetHostOnboarding,
@@ -21,13 +21,14 @@ import {
   persistedHostOnboardingSubmitPayload,
   updateCanonicalItemText,
   canonicalHostRowIds,
-  fetchHostOnboardingSnapshot,
   useRetryHostOnboardingRecommendations,
   recommendationProcessingPresentation,
   automaticRecommendationRetryDelay,
   hostOnboardingSnapshot,
-  HOST_PACKAGE_GPX_API,
-  HOST_PACKAGE_MEDIA_ROUTES,
+  HostFormTenantContext,
+  getHostOnboardingQueryKey,
+  useHostFormApi,
+  useHostFormBase,
 } from "@/hooks/use-host-onboarding";
 import { useHostSession } from "@/hooks/use-host-session";
 import { RichTextEditor } from "@/components/admin/rich-text-editor";
@@ -413,8 +414,17 @@ function RecommendationProcessingNotice({
 export default function HostOnboarding() {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
-  const { data: session, isLoading: sessionLoading } = useHostSession();
-  
+  // Operator mode: the owner edits this tenant's form from admin (no host
+  // login). The server serves the same package under owner-only routes.
+  const operatorTenantId = useContext(HostFormTenantContext);
+  const formApi = useHostFormApi();
+  const { data: hostSession, isLoading: hostSessionLoading } = useHostSession();
+  const session = operatorTenantId
+    ? { authenticated: true, onboardingRequired: true, tenantId: operatorTenantId }
+    : hostSession;
+  const sessionLoading = operatorTenantId ? false : hostSessionLoading;
+  const operatorTenantPath = operatorTenantId ? `/admin/tenants/${operatorTenantId}` : null;
+
   const { data: onboardingData, isLoading, error, refetch } = useGetHostOnboarding({
     enabled: session?.authenticated && session?.onboardingRequired,
   });
@@ -491,7 +501,7 @@ export default function HostOnboarding() {
   const entryPendingCounts = useRef(new Map<string, number>());
 
   const recoveryKey = onboardingData && session?.tenantId
-    ? recoveryStorageKey(session.tenantId, onboardingData.round)
+    ? recoveryStorageKey(operatorTenantId ? `operator:${session.tenantId}` : session.tenantId, onboardingData.round)
     : null;
   const reportRecoveryFailure = useCallback(() => {
     setRecoveryUnavailable(true);
@@ -693,7 +703,7 @@ export default function HostOnboarding() {
       } catch (reason) {
         const error = reason as Error & { status?: number };
         if (error.status !== 409) throw error;
-        const current = await fetchHostOnboardingSnapshot();
+        const current = await formApi.snapshot();
         const rebased = rebaseHostOnboardingDraft(
           lastSavedData.current,
           latestData.current,
@@ -702,7 +712,7 @@ export default function HostOnboarding() {
         revision.current = current.revision;
         canonicalRevision.current = current.canonicalRevision;
         hydratedSource.current = `${current.id}:${current.revision}:${current.canonicalRevision}`;
-        queryClient.setQueryData(["host-onboarding"], current);
+        queryClient.setQueryData(getHostOnboardingQueryKey(formApi.base), current);
         latestData.current = rebased.data;
         latestPayload.current = cleanData(rebased.data);
         sentLocal = latestPayload.current;
@@ -849,7 +859,7 @@ export default function HostOnboarding() {
   }, [flush]);
 
   const refreshAfterEntryMediaWrite = useCallback(async (failureMessage = "Mediji so shranjeni, osnutka pa ni bilo mogoče osvežiti.") => {
-    const response = await fetch("/api/admin/host/onboarding", { credentials: "include" });
+    const response = await fetch(formApi.base, { credentials: "include" });
     if (!response.ok) {
       setSaveError(failureMessage);
       setFirstFailureAt((current) => current || new Date().toISOString());
@@ -860,13 +870,13 @@ export default function HostOnboarding() {
     revision.current = current.revision;
     canonicalRevision.current = current.canonicalRevision;
     hydratedSource.current = `${current.id}:${current.revision}:${current.canonicalRevision}`;
-    queryClient.setQueryData(["host-onboarding"], current);
+    queryClient.setQueryData(getHostOnboardingQueryKey(formApi.base), current);
     const media = current.data.media || [];
     const next = { ...latestData.current, media };
     latestData.current = next;
     setFormData(next);
     lastSavedData.current = { ...lastSavedData.current, media };
-  }, [queryClient]);
+  }, [queryClient, formApi.base]);
 
   const gpxRefreshFailure = "GPX sled je shranjena, osnutka pa ni bilo mogoče osvežiti. Osvežite stran.";
   // Compact per-entry GPX attachment for rows edited by name only
@@ -903,7 +913,7 @@ export default function HostOnboarding() {
             initialRoute={canonical?.gpxRoute ?? null}
             serializeWrite={serializeEntryMediaWrite}
             onAfterWrite={(route) => canonical ? afterGpxWrite(canonical.id, route) : undefined}
-            api={HOST_PACKAGE_GPX_API}
+            api={formApi.gpxApi}
           />
         </div>
       </details>
@@ -1067,7 +1077,7 @@ export default function HostOnboarding() {
       // protected local draft onto it rather than repeatedly sending a stale
       // revision. Genuine same-field conflicts still require an explicit host
       // choice; the refresh never chooses either side on the host's behalf.
-      const current = await fetchHostOnboardingSnapshot();
+      const current = await formApi.snapshot();
       const rebased = rebaseHostOnboardingDraft(
         lastSavedData.current,
         latestData.current,
@@ -1076,7 +1086,7 @@ export default function HostOnboarding() {
       revision.current = current.revision;
       canonicalRevision.current = current.canonicalRevision;
       hydratedSource.current = `${current.id}:${current.revision}:${current.canonicalRevision}`;
-      queryClient.setQueryData(["host-onboarding"], current);
+      queryClient.setQueryData(getHostOnboardingQueryKey(formApi.base), current);
       latestData.current = rebased.data;
       latestPayload.current = cleanData(rebased.data);
       setFormData(rebased.data);
@@ -1192,7 +1202,7 @@ export default function HostOnboarding() {
       const error = reason as Error & { status?: number };
       if (error.status === 409 && !retried) {
         try {
-          const current = await fetchHostOnboardingSnapshot();
+          const current = await formApi.snapshot();
           const rebased = rebaseHostOnboardingDraft(
             lastSavedData.current,
             latestData.current,
@@ -1234,7 +1244,7 @@ export default function HostOnboarding() {
         // A failed submit is not a failed draft save. Verify the acknowledged
         // draft with GET, preserving/rebasing local input, before retrying the
         // submit endpoint with the current revisions.
-        const current = await fetchHostOnboardingSnapshot();
+        const current = await formApi.snapshot();
         const rebased = rebaseHostOnboardingDraft(
           lastSavedData.current,
           latestData.current,
@@ -1243,7 +1253,7 @@ export default function HostOnboarding() {
         revision.current = current.revision;
         canonicalRevision.current = current.canonicalRevision;
         hydratedSource.current = `${current.id}:${current.revision}:${current.canonicalRevision}`;
-        queryClient.setQueryData(["host-onboarding"], current);
+        queryClient.setQueryData(getHostOnboardingQueryKey(formApi.base), current);
         latestData.current = rebased.data;
         latestPayload.current = cleanData(rebased.data);
         setFormData(rebased.data);
@@ -1290,7 +1300,7 @@ export default function HostOnboarding() {
         return;
       }
       try {
-        const current = await fetchHostOnboardingSnapshot();
+        const current = await formApi.snapshot();
         const rebased = rebaseHostOnboardingDraft(
           lastSavedData.current,
           latestData.current,
@@ -1322,6 +1332,18 @@ export default function HostOnboarding() {
 
   const handleLogout = async () => {
     setLoggingOut(true);
+    if (operatorTenantPath) {
+      // Operator leaves only after pending edits are saved to the package.
+      try {
+        await flush(true);
+        setLocation(operatorTenantPath);
+      } catch (reason) {
+        setSaveError(reason instanceof Error ? reason.message : "Shranjevanje ni uspelo.");
+        setSaveState("error");
+        setLoggingOut(false);
+      }
+      return;
+    }
     try {
       await flush(true);
       const response = await fetch("/api/admin/host/logout", { method: "POST", credentials: "include" });
@@ -1342,8 +1364,9 @@ export default function HostOnboarding() {
     }
   };
 
-  // Redirect logic
+  // Redirect logic (host only; operator access is checked by the admin route)
   useEffect(() => {
+    if (operatorTenantId) return;
     if (!sessionLoading) {
       if (!session?.authenticated) {
         setLocation("/admin/login");
@@ -1351,7 +1374,7 @@ export default function HostOnboarding() {
         setLocation(`/admin/tenants/${session.tenantId}`);
       }
     }
-  }, [session, sessionLoading, setLocation]);
+  }, [operatorTenantId, session, sessionLoading, setLocation]);
 
   if (error) {
     return (
@@ -1383,7 +1406,9 @@ export default function HostOnboarding() {
         <CheckCircle2 className="w-16 h-16 text-[#157347] mb-6" />
         <h1 className="text-2xl md:text-3xl font-bold text-[#121A14] mb-4">Hvala!</h1>
         <p className="text-[#3A443C] max-w-md text-lg leading-relaxed">
-          {submittedMessage || "Vaš vodnik pripravljamo — obvestili vas bomo, ko bo pripravljen za pregled."}
+          {operatorTenantPath
+            ? "Obrazec je oddan. Pregledate in prenesete ga v zavihku »Obrazec za gostitelja«; za nove popravke ga tam ponovno odprite."
+            : submittedMessage || "Vaš vodnik pripravljamo — obvestili vas bomo, ko bo pripravljen za pregled."}
         </p>
         <div className="mt-6 w-full max-w-md">
           <RecommendationProcessingNotice
@@ -1395,7 +1420,7 @@ export default function HostOnboarding() {
         </div>
         <div className="mt-10">
           <button 
-            onClick={() => window.location.href = "/admin"}
+            onClick={() => operatorTenantPath ? setLocation(operatorTenantPath) : window.location.href = "/admin"}
             className="bg-[#F4F6F2] text-[#121A14] border border-[#E8EBE6] px-8 py-4 rounded-full font-bold text-lg"
           >
             Nadaljuj v administracijo
@@ -1425,10 +1450,15 @@ export default function HostOnboarding() {
             disabled={loggingOut || isSaving}
             className="flex items-center gap-2 text-sm font-semibold text-[#66716A] hover:text-[#121A14] transition-colors"
           >
-            {loggingOut ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogOut className="w-4 h-4" />}
-            Odjava
+            {loggingOut ? <Loader2 className="w-4 h-4 animate-spin" /> : operatorTenantPath ? <ArrowLeft className="w-4 h-4" /> : <LogOut className="w-4 h-4" />}
+            {operatorTenantPath ? "Nazaj v administracijo" : "Odjava"}
           </button>
         </div>
+        {operatorTenantPath && (
+          <div data-testid="operator-form-notice" className="max-w-[720px] mx-auto mb-6 rounded-[10px] border border-[#E8EBE6] bg-[#F4F6F2] px-4 py-3 text-[14px] leading-relaxed text-[#121A14]">
+            <b>Urejate kot Smart360.</b> Vnosi se shranijo v gostiteljev obrazec, ne v vodnik. V vodnik jih prenesete v zavihku »Obrazec za gostitelja«.
+          </div>
+        )}
         <div className="flex flex-col items-start max-w-[720px] mx-auto">
           <div data-testid="host-onboarding-brand" className="mb-[48px] flex items-center gap-[12px]">
             <img src={`${import.meta.env.BASE_URL}brand/smart360-znak-40.png?v=faceted-1`} alt="" className="h-[46px] w-[46px] object-contain" />
@@ -1794,7 +1824,7 @@ export default function HostOnboarding() {
                           tenantId={session?.tenantId || ""}
                           media={itemMedia}
                           hostMode
-                          routes={HOST_PACKAGE_MEDIA_ROUTES}
+                          routes={formApi.mediaRoutes}
                           onBeforeWrite={() => flush(true)}
                           serializeWrite={serializeEntryMediaWrite}
                           onAfterWrite={refreshAfterEntryMediaWrite}
@@ -1808,7 +1838,7 @@ export default function HostOnboarding() {
                           initialRoute={item.gpxRoute ?? null}
                           serializeWrite={serializeEntryMediaWrite}
                           onAfterWrite={(route) => item.id.startsWith("new-") ? undefined : afterGpxWrite(item.id, route)}
-                          api={HOST_PACKAGE_GPX_API}
+                          api={formApi.gpxApi}
                         />
                       </div>
                     </div>
@@ -2712,6 +2742,7 @@ function PhotoUploader({
   onRemoveCanonical: (mediaId: string) => void;
   onBlockingChange: (blocking: boolean) => void;
 }) {
+  const formBase = useHostFormBase();
   const uploadPhotoUrl = useUploadPhotoUrl();
   const completePhoto = useCompletePhoto();
   const deletePhoto = useDeletePhoto();
@@ -2805,7 +2836,7 @@ function PhotoUploader({
             <div key={p.id} className="relative aspect-square rounded-[10px] bg-gray-200 overflow-hidden group">
               {p.status === "ready" || p.status === "submitted" ? (
                 <img 
-                   src={p.previewUrl || `/api/admin/host/onboarding/photos/${p.id}`}
+                   src={p.previewUrl || `${formBase}/photos/${p.id}`}
                   alt={p.fileName}
                   className="w-full h-full object-cover"
                 />

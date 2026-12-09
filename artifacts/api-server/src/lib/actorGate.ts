@@ -145,6 +145,20 @@ export const ADMIN_ROUTE_REGISTRY: RouteSpec[] = [
   { method: "post", path: "/admin/tenants/:id/host/onboarding/reopen", binding: OWNER },
   { method: "post", path: "/admin/tenants/:id/host/onboarding/:roundId/transfer", binding: OWNER },
   { method: "get", path: "/admin/tenants/:id/host/onboarding/photos/:photoId", binding: OWNER },
+  // Operator edits any host's form package from admin (owner decision,
+  // Dec 2026): the same handlers as the host-self paths above, tenant from
+  // the URL. Hosts never reach these (404); the guide is still written only
+  // by the operator transfer.
+  ...([
+    ["get", ""], ["patch", ""], ["post", "/save"], ["post", "/recommendations/retry"],
+    ["post", "/categories"], ["post", "/submit"], ["post", "/photos/upload-url"],
+    ["post", "/photos/:photoId/complete"], ["delete", "/photos/:photoId"],
+    ["get", "/photos/:photoId"], ["post", "/items/:itemId/media/upload"],
+    ["patch", "/media/:mediaId"], ["delete", "/media/:mediaId"], ["post", "/media/reorder"],
+    ["post", "/items/:itemId/gpx"], ["delete", "/items/:itemId/gpx"],
+  ] as const).map(([method, suffix]): RouteSpec => ({
+    method, path: `/admin/tenants/:id/host/onboarding/form${suffix}`, binding: OWNER,
+  })),
 
   // ── Tenants (adminTenants.ts) ────────────────────────────────────────────
   { method: "get", path: "/admin/overview", binding: OWNER },

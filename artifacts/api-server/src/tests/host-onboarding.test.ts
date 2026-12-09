@@ -173,7 +173,15 @@ test("actor gate classifies all onboarding routes without tenant identity from b
     route.method === "post" && route.path === "/admin/host/onboarding/categories"
   );
   assert.equal(categoryCreate?.binding.kind, "host-self");
-  assert.equal(ownerRoutes.length, 5);
+  const operatorForm = ownerRoutes.filter((route) =>
+    route.path.startsWith("/admin/tenants/:id/host/onboarding/form")
+  );
+  // Every host-self form endpoint has exactly one owner-only operator twin.
+  assert.deepEqual(
+    operatorForm.map((route) => `${route.method} ${route.path.replace("/admin/tenants/:id/host/onboarding/form", "")}`).sort(),
+    hostRoutes.map((route) => `${route.method} ${route.path.replace("/admin/host/onboarding", "")}`).sort(),
+  );
+  assert.equal(ownerRoutes.length - operatorForm.length, 5);
   assert.ok(ownerRoutes.some((route) =>
     route.method === "post" && route.path === "/admin/tenants/:id/host/onboarding/:roundId/transfer"
   ), "only the operator may transfer a host package into the guide");

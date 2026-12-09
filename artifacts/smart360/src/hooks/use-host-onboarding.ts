@@ -1,3 +1,4 @@
+import { createContext, useContext, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { MediaRoutes } from "@/components/admin/item-media-editor";
 import type { GpxApi } from "@/components/admin/gpx-route-editor";
@@ -10,7 +11,6 @@ import {
   getGetTenantQueryKey,
   getGetTranslationOverviewQueryKey,
   getListTenantTranslationsQueryKey,
-  retryHostOnboardingRecommendations,
   type HostOnboardingRecommendationProcessing,
 } from "@workspace/api-client-react";
 
@@ -323,15 +323,36 @@ const customFetch = async (url: string, options?: RequestInit) => {
   return res.json();
 };
 
+const HOST_FORM_BASE = "/api/admin/host/onboarding";
+
+/**
+ * Which form the hooks address. null = the signed-in host's own form; a
+ * tenant id = the operator editing that host's form from admin (same review
+ * package, owner-only server routes, no host login).
+ */
+export const HostFormTenantContext = createContext<string | null>(null);
+
+export function hostFormBase(operatorTenantId: string | null): string {
+  return operatorTenantId
+    ? `/api/admin/tenants/${operatorTenantId}/host/onboarding/form`
+    : HOST_FORM_BASE;
+}
+
+export function useHostFormBase(): string {
+  return hostFormBase(useContext(HostFormTenantContext));
+}
+
 /**
  * Entry media and GPX in the host form write the review package, never the
  * guide. The operator's »Prenesi v vodnik« applies them after review.
  */
-export const HOST_PACKAGE_MEDIA_ROUTES: MediaRoutes = {
-  upload: (itemId) => `/api/admin/host/onboarding/items/${itemId}/media/upload`,
-  media: (mediaId) => `/api/admin/host/onboarding/media/${mediaId}`,
-  reorder: "/api/admin/host/onboarding/media/reorder",
-};
+export function hostPackageMediaRoutes(base: string): MediaRoutes {
+  return {
+    upload: (itemId) => `${base}/items/${itemId}/media/upload`,
+    media: (mediaId) => `${base}/media/${mediaId}`,
+    reorder: `${base}/media/reorder`,
+  };
+}
 
 async function packageGpxRequest(url: string, init: RequestInit) {
   const res = await fetch(url, { ...init, credentials: "include" });
@@ -342,32 +363,47 @@ async function packageGpxRequest(url: string, init: RequestInit) {
   return res.status === 204 ? undefined : res.json();
 }
 
-export const HOST_PACKAGE_GPX_API: GpxApi = {
-  upload: (itemId, { file, activity }) => {
-    const body = new FormData();
-    body.append("file", file);
-    body.append("activity", activity);
-    return packageGpxRequest(`/api/admin/host/onboarding/items/${itemId}/gpx`, {
-      method: "POST",
-      body,
-    }) as Promise<GpxRoute>;
-  },
-  remove: (itemId) =>
-    packageGpxRequest(`/api/admin/host/onboarding/items/${itemId}/gpx`, { method: "DELETE" }),
-};
+export function hostPackageGpxApi(base: string): GpxApi {
+  return {
+    upload: (itemId, { file, activity }) => {
+      const body = new FormData();
+      body.append("file", file);
+      body.append("activity", activity);
+      return packageGpxRequest(`${base}/items/${itemId}/gpx`, {
+        method: "POST",
+        body,
+      }) as Promise<GpxRoute>;
+    },
+    remove: (itemId) =>
+      packageGpxRequest(`${base}/items/${itemId}/gpx`, { method: "DELETE" }),
+  };
+}
 
-export function fetchHostOnboardingSnapshot(): Promise<HostOnboardingResponse> {
-  return customFetch("/api/admin/host/onboarding");
+/** Stable per-form helpers for the page (media/GPX editors and snapshots). */
+export function useHostFormApi() {
+  const base = useHostFormBase();
+  return useMemo(() => ({
+    base,
+    mediaRoutes: hostPackageMediaRoutes(base),
+    gpxApi: hostPackageGpxApi(base),
+    snapshot: () => fetchHostOnboardingSnapshot(base),
+  }), [base]);
+}
+
+export function fetchHostOnboardingSnapshot(base = HOST_FORM_BASE): Promise<HostOnboardingResponse> {
+  return customFetch(base);
 }
 
 // Host endpoints
 
-export const getHostOnboardingQueryKey = () => ["host-onboarding"];
+/** Prefix ["host-onboarding"] covers every form (host's own and operator's). */
+export const getHostOnboardingQueryKey = (base = HOST_FORM_BASE) => ["host-onboarding", base];
 
 export function useGetHostOnboarding(options?: { enabled?: boolean }) {
+  const base = useHostFormBase();
   return useQuery<HostOnboardingResponse>({
-    queryKey: getHostOnboardingQueryKey(),
-    queryFn: () => customFetch("/api/admin/host/onboarding"),
+    queryKey: getHostOnboardingQueryKey(base),
+    queryFn: () => customFetch(base),
     enabled: options?.enabled,
     staleTime: 0,
     refetchOnMount: "always",
@@ -411,18 +447,19 @@ function applyWriteResult(
 
 export function usePatchHostOnboarding() {
   const queryClient = useQueryClient();
+  const base = useHostFormBase();
   return useMutation<HostOnboardingWriteResult, Error, {
     data: Partial<HostOnboardingData>;
     revision: number;
     canonicalRevision: string;
   }>({
     mutationFn: (payload) =>
-      customFetch("/api/admin/host/onboarding", {
+      customFetch(base, {
         method: "PATCH",
         body: JSON.stringify(payload),
       }),
     onSuccess: (result, variables) => {
-      queryClient.setQueryData<HostOnboardingResponse>(getHostOnboardingQueryKey(), (current) =>
+      queryClient.setQueryData<HostOnboardingResponse>(getHostOnboardingQueryKey(base), (current) =>
         applyWriteResult(current, result, variables.data),
       );
     },
@@ -431,18 +468,19 @@ export function usePatchHostOnboarding() {
 
 export function useSaveHostOnboarding() {
   const queryClient = useQueryClient();
+  const base = useHostFormBase();
   return useMutation<HostOnboardingWriteResult, Error, {
     data: Partial<HostOnboardingData>;
     revision: number;
     canonicalRevision: string;
   }>({
     mutationFn: (payload) =>
-      customFetch("/api/admin/host/onboarding/save", {
+      customFetch(`${base}/save`, {
         method: "POST",
         body: JSON.stringify(payload),
       }),
     onSuccess: (result, variables) => {
-      queryClient.setQueryData<HostOnboardingResponse>(getHostOnboardingQueryKey(), (current) =>
+      queryClient.setQueryData<HostOnboardingResponse>(getHostOnboardingQueryKey(base), (current) =>
         applyWriteResult(current, result, variables.data),
       );
     },
@@ -451,6 +489,7 @@ export function useSaveHostOnboarding() {
 
 export function useCreateHostOnboardingCategory() {
   const queryClient = useQueryClient();
+  const base = useHostFormBase();
   return useMutation<HostOnboardingResponse, Error, {
     sourceId: string;
     sectionKey: "stay" | "offer";
@@ -459,12 +498,12 @@ export function useCreateHostOnboardingCategory() {
     canonicalRevision: string;
   }>({
     mutationFn: (payload) =>
-      customFetch("/api/admin/host/onboarding/categories", {
+      customFetch(`${base}/categories`, {
         method: "POST",
         body: JSON.stringify(payload),
       }),
     onSuccess: (result) => {
-      queryClient.setQueryData<HostOnboardingResponse>(getHostOnboardingQueryKey(), result);
+      queryClient.setQueryData<HostOnboardingResponse>(getHostOnboardingQueryKey(base), result);
       // The canonical category is shared with the admin content and
       // translation views. Mark those reads stale without hydrating the host
       // form from them; dirty host fields remain protected by the onboarding
@@ -486,6 +525,7 @@ export function useCreateHostOnboardingCategory() {
 
 export function useSubmitHostOnboarding() {
   const queryClient = useQueryClient();
+  const base = useHostFormBase();
   return useMutation<{
     ok: true;
     alreadySubmitted: boolean;
@@ -498,12 +538,12 @@ export function useSubmitHostOnboarding() {
     canonicalRevision: string;
   }>({
     mutationFn: (payload) =>
-      customFetch("/api/admin/host/onboarding/submit", {
+      customFetch(`${base}/submit`, {
         method: "POST",
         body: JSON.stringify(payload),
       }),
     onSuccess: (result, variables) => {
-      queryClient.setQueryData<HostOnboardingResponse>(getHostOnboardingQueryKey(), (current) =>
+      queryClient.setQueryData<HostOnboardingResponse>(getHostOnboardingQueryKey(base), (current) =>
         current ? {
           ...current,
           data: variables.data ?? current.data,
@@ -520,11 +560,15 @@ export function useSubmitHostOnboarding() {
 
 export function useRetryHostOnboardingRecommendations() {
   const queryClient = useQueryClient();
+  const base = useHostFormBase();
   return useMutation({
-    mutationFn: () => retryHostOnboardingRecommendations(),
+    mutationFn: () => customFetch(`${base}/recommendations/retry`, { method: "POST", body: "{}" }) as Promise<{
+      ok: boolean;
+      recommendationProcessing: HostOnboardingRecommendationProcessing | null;
+    }>,
     onSuccess: (result) => {
       queryClient.setQueryData<HostOnboardingResponse>(
-        getHostOnboardingQueryKey(),
+        getHostOnboardingQueryKey(base),
         (current) => current ? {
           ...current,
           recommendationProcessing: result.recommendationProcessing,
@@ -533,7 +577,7 @@ export function useRetryHostOnboardingRecommendations() {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({
-        queryKey: getHostOnboardingQueryKey(),
+        queryKey: getHostOnboardingQueryKey(base),
         exact: true,
       });
     },
@@ -541,9 +585,10 @@ export function useRetryHostOnboardingRecommendations() {
 }
 
 export function useUploadPhotoUrl() {
+  const base = useHostFormBase();
   return useMutation({
     mutationFn: (payload: { fileName: string; contentType: string; size: number }) =>
-      customFetch("/api/admin/host/onboarding/photos/upload-url", {
+      customFetch(`${base}/photos/upload-url`, {
         method: "POST",
         body: JSON.stringify(payload),
       }) as Promise<{ uploadUrl: string; objectPath: string; photoId: string }>,
@@ -552,22 +597,24 @@ export function useUploadPhotoUrl() {
 
 export function useCompletePhoto() {
   const queryClient = useQueryClient();
+  const base = useHostFormBase();
   return useMutation({
     mutationFn: (photoId: string) =>
-      customFetch(`/api/admin/host/onboarding/photos/${photoId}/complete`, { method: "POST" }),
+      customFetch(`${base}/photos/${photoId}/complete`, { method: "POST" }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: getHostOnboardingQueryKey() });
+      queryClient.invalidateQueries({ queryKey: getHostOnboardingQueryKey(base) });
     },
   });
 }
 
 export function useDeletePhoto() {
   const queryClient = useQueryClient();
+  const base = useHostFormBase();
   return useMutation({
     mutationFn: (photoId: string) =>
-      customFetch(`/api/admin/host/onboarding/photos/${photoId}`, { method: "DELETE" }),
+      customFetch(`${base}/photos/${photoId}`, { method: "DELETE" }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: getHostOnboardingQueryKey() });
+      queryClient.invalidateQueries({ queryKey: getHostOnboardingQueryKey(base) });
     },
   });
 }

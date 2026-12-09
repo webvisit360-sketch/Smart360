@@ -9,6 +9,7 @@ import {
 } from "@workspace/api-zod";
 import {
   db,
+  hostMembershipsTable,
   hostOnboardingPhotosTable,
   hostOnboardingRoundsTable,
   itemsTable,
@@ -132,8 +133,45 @@ function failureDetails(
   };
 }
 
-function hostActor(req: Request, res: Response) {
-  if (req.actor?.kind !== "host") {
+/**
+ * Every form endpoint is served twice: the host's own path (tenant from the
+ * host session) and the operator's path under the tenant id (owner-only in
+ * the central gate). The operator edits the same review package the host
+ * edits — never the guide — and stays attributed as the owner.
+ */
+const OPERATOR_FORM_BASE = "/admin/tenants/:id/host/onboarding/form";
+function formPaths(suffix: string): string[] {
+  return [`/admin/host/onboarding${suffix}`, `${OPERATOR_FORM_BASE}${suffix}`];
+}
+
+type FormActor = { tenantId: string; hostUserId: string; operator: boolean };
+
+/** Base for private staged-photo URLs as seen by the current form actor. */
+function formApiBase(actor: FormActor): string {
+  return actor.operator
+    ? `/api/admin/tenants/${actor.tenantId}/host/onboarding/form`
+    : "/api/admin/host/onboarding";
+}
+
+async function hostActor(req: Request, res: Response): Promise<FormActor | null> {
+  const operatorTenant = req.params["id"];
+  if (req.actor?.kind === "owner" && typeof operatorTenant === "string") {
+    if (!UUID_RE.test(operatorTenant)) {
+      fail(res, 404, "Namestitev ne obstaja.");
+      return null;
+    }
+    const [membership] = await db
+      .select({ hostUserId: hostMembershipsTable.hostUserId })
+      .from(hostMembershipsTable)
+      .where(eq(hostMembershipsTable.tenantId, operatorTenant))
+      .limit(1);
+    if (!membership) {
+      fail(res, 404, "Namestitev še nima gostiteljskega računa.");
+      return null;
+    }
+    return { tenantId: operatorTenant, hostUserId: membership.hostUserId, operator: true };
+  }
+  if (req.actor?.kind !== "host" || operatorTenant !== undefined) {
     req.log.warn(
       {
         requestId: safeRequestId(req),
@@ -151,7 +189,7 @@ function hostActor(req: Request, res: Response) {
     );
     return null;
   }
-  return req.actor;
+  return { tenantId: req.actor.tenantId, hostUserId: req.actor.hostUserId, operator: false };
 }
 
 function tenantIdParam(req: Request, res: Response): string | null {
@@ -179,7 +217,10 @@ function photoDto(
   };
 }
 
-export function hostDto(result: NonNullable<Awaited<ReturnType<typeof currentHostOnboarding>>>) {
+export function hostDto(
+  result: NonNullable<Awaited<ReturnType<typeof currentHostOnboarding>>>,
+  apiBase = "/api/admin/host/onboarding",
+) {
   const { round } = result;
   return {
     id: round.id,
@@ -199,7 +240,7 @@ export function hostDto(result: NonNullable<Awaited<ReturnType<typeof currentHos
     contentSections: result.contentSections,
     // Property photos stay private until the operator's transfer.
     photos: result.photos.map((photo) =>
-      photoDto(photo, `/api/admin/host/onboarding/photos/${photo.id}`)
+      photoDto(photo, `${apiBase}/photos/${photo.id}`)
     ),
     updatedAt: round.updatedAt.toISOString(),
     submittedAt: round.submittedAt?.toISOString() ?? null,
@@ -207,19 +248,19 @@ export function hostDto(result: NonNullable<Awaited<ReturnType<typeof currentHos
   };
 }
 
-router.get("/admin/host/onboarding", async (req, res): Promise<void> => {
-  const actor = hostActor(req, res);
+router.get(formPaths(""), async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
   if (!actor) return;
   const result = await currentHostOnboarding(actor.tenantId, actor.hostUserId);
   if (!result) {
     fail(res, 404, "Obrazec za to namestitev še ni odprt.");
     return;
   }
-  res.json(hostDto(result));
+  res.json(hostDto(result, formApiBase(actor)));
 });
 
 async function save(req: Request, res: Response): Promise<void> {
-  const actor = hostActor(req, res);
+  const actor = await hostActor(req, res);
   if (!actor) return;
   const parsed = AutosaveHostOnboardingBody.safeParse(req.body);
   if (
@@ -433,7 +474,7 @@ async function save(req: Request, res: Response): Promise<void> {
     );
     return;
   }
-  const dto = hostDto(canonical);
+  const dto = hostDto(canonical, formApiBase(actor));
   if (result.recommendationProcessing?.status === "failed") {
     req.log.warn(
       {
@@ -470,11 +511,11 @@ async function save(req: Request, res: Response): Promise<void> {
   });
 }
 
-router.patch("/admin/host/onboarding", save);
-router.post("/admin/host/onboarding/save", save);
+router.patch(formPaths(""), save);
+router.post(formPaths("/save"), save);
 
-router.post("/admin/host/onboarding/recommendations/retry", async (req, res): Promise<void> => {
-  const actor = hostActor(req, res);
+router.post(formPaths("/recommendations/retry"), async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
   if (!actor) return;
   const current = await currentHostOnboarding(actor.tenantId, actor.hostUserId);
   if (!current) {
@@ -488,8 +529,8 @@ router.post("/admin/host/onboarding/recommendations/retry", async (req, res): Pr
   res.json({ ok: recommendationProcessing.status !== "failed", recommendationProcessing });
 });
 
-router.post("/admin/host/onboarding/categories", async (req, res): Promise<void> => {
-  const actor = hostActor(req, res);
+router.post(formPaths("/categories"), async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
   if (!actor) return;
   const parsed = CreateHostOnboardingCategoryBody.safeParse(req.body);
   if (!parsed.success || !Number.isInteger(parsed.data.revision)) {
@@ -529,11 +570,11 @@ router.post("/admin/host/onboarding/categories", async (req, res): Promise<void>
     summary: `Ustvarjena kategorija: ${parsed.data.name}`,
     operationKey: `category-create:${result.categoryId}`,
   });
-  res.status(201).json(hostDto(canonical));
+  res.status(201).json(hostDto(canonical, formApiBase(actor)));
 });
 
-router.post("/admin/host/onboarding/submit", async (req, res): Promise<void> => {
-  const actor = hostActor(req, res);
+router.post(formPaths("/submit"), async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
   if (!actor) return;
   const requestedRound =
     req.body && typeof req.body === "object"
@@ -929,8 +970,8 @@ router.post("/admin/host/onboarding/submit", async (req, res): Promise<void> => 
   });
 });
 
-router.post("/admin/host/onboarding/photos/upload-url", async (req, res): Promise<void> => {
-  const actor = hostActor(req, res);
+router.post(formPaths("/photos/upload-url"), async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
   if (!actor) return;
   const parsed = AllocateHostOnboardingPhotoUploadBody.safeParse(req.body);
   if (
@@ -989,8 +1030,8 @@ router.post("/admin/host/onboarding/photos/upload-url", async (req, res): Promis
   }
 });
 
-router.post("/admin/host/onboarding/photos/:photoId/complete", async (req, res): Promise<void> => {
-  const actor = hostActor(req, res);
+router.post(formPaths("/photos/:photoId/complete"), async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
   if (!actor) return;
   const photoId = String(req.params["photoId"] ?? "");
   if (!UUID_RE.test(photoId)) {
@@ -1088,7 +1129,7 @@ router.post("/admin/host/onboarding/photos/:photoId/complete", async (req, res):
       fail(res, 404, "Fotografija ne obstaja.");
       return;
     }
-    res.json(photoDto(updated, `/api/admin/host/onboarding/photos/${updated.id}`));
+    res.json(photoDto(updated, `${formApiBase(actor)}/photos/${updated.id}`));
   } catch (error) {
     for (const path of [rawPath, finalPath]) {
       if (!path) continue;
@@ -1105,8 +1146,8 @@ router.post("/admin/host/onboarding/photos/:photoId/complete", async (req, res):
   }
 });
 
-router.delete("/admin/host/onboarding/photos/:photoId", async (req, res): Promise<void> => {
-  const actor = hostActor(req, res);
+router.delete(formPaths("/photos/:photoId"), async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
   if (!actor) return;
   const photoId = String(req.params["photoId"] ?? "");
   if (!UUID_RE.test(photoId)) {
@@ -1166,8 +1207,8 @@ async function streamPhoto(req: Request, res: Response, tenantId: string): Promi
   }
 }
 
-router.get("/admin/host/onboarding/photos/:photoId", async (req, res): Promise<void> => {
-  const actor = hostActor(req, res);
+router.get(formPaths("/photos/:photoId"), async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
   if (!actor) return;
   await streamPhoto(req, res, actor.tenantId);
 });
@@ -1313,10 +1354,10 @@ function packageFail(res: Response, outcome: { status: number; message: string }
 type GpxRoute = NonNullable<HostOnboardingCanonicalItem["gpxRoute"]>;
 
 router.post(
-  "/admin/host/onboarding/items/:itemId/media/upload",
+  formPaths("/items/:itemId/media/upload"),
   itemMediaUploadMiddleware,
   async (req, res): Promise<void> => {
-    const actor = hostActor(req, res);
+    const actor = await hostActor(req, res);
     if (!actor) return;
     const itemId = String(req.params["itemId"] ?? "");
     if (!req.file) {
@@ -1392,8 +1433,8 @@ function parseHostMediaPatch(body: unknown): HostMediaPatch | null {
   return Object.keys(out).length ? out : null;
 }
 
-router.patch("/admin/host/onboarding/media/:mediaId", async (req, res): Promise<void> => {
-  const actor = hostActor(req, res);
+router.patch(formPaths("/media/:mediaId"), async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
   if (!actor) return;
   const mediaId = String(req.params["mediaId"] ?? "");
   const parsed = parseHostMediaPatch(req.body);
@@ -1420,8 +1461,8 @@ router.patch("/admin/host/onboarding/media/:mediaId", async (req, res): Promise<
   res.json(outcome.result);
 });
 
-router.delete("/admin/host/onboarding/media/:mediaId", async (req, res): Promise<void> => {
-  const actor = hostActor(req, res);
+router.delete(formPaths("/media/:mediaId"), async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
   if (!actor) return;
   const mediaId = String(req.params["mediaId"] ?? "");
   const outcome = await mutateHostPackage(actor.tenantId, actor.hostUserId, (pkg) => {
@@ -1455,8 +1496,8 @@ router.delete("/admin/host/onboarding/media/:mediaId", async (req, res): Promise
 });
 
 
-router.post("/admin/host/onboarding/media/reorder", async (req, res): Promise<void> => {
-  const actor = hostActor(req, res);
+router.post(formPaths("/media/reorder"), async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
   if (!actor) return;
   const ids: unknown = (req.body as { ids?: unknown } | undefined)?.ids;
   if (
@@ -1507,10 +1548,10 @@ function setPackageGpx(itemId: string, route: GpxRoute | null) {
 }
 
 router.post(
-  "/admin/host/onboarding/items/:itemId/gpx",
+  formPaths("/items/:itemId/gpx"),
   gpxUploadMiddleware,
   async (req, res): Promise<void> => {
-    const actor = hostActor(req, res);
+    const actor = await hostActor(req, res);
     if (!actor) return;
     const itemId = String(req.params["itemId"] ?? "");
     const activity = gpxActivity(req.body?.activity);
@@ -1540,8 +1581,8 @@ router.post(
   },
 );
 
-router.delete("/admin/host/onboarding/items/:itemId/gpx", async (req, res): Promise<void> => {
-  const actor = hostActor(req, res);
+router.delete(formPaths("/items/:itemId/gpx"), async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
   if (!actor) return;
   const itemId = String(req.params["itemId"] ?? "");
   const outcome = await mutateHostPackage(actor.tenantId, actor.hostUserId, setPackageGpx(itemId, null));

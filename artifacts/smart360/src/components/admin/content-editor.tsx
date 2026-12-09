@@ -874,7 +874,7 @@ export function CategoryDialog({ mode, tenantId, sectionId, sectionKey, category
       // Host onboarding reads the same canonical category tree. Invalidating
       // this cache exposes the admin-created row on the next/active host read;
       // its dirty-draft hydration guard preserves concurrent local typing.
-      queryClient.invalidateQueries({ queryKey: getHostOnboardingQueryKey() }),
+      queryClient.invalidateQueries({ queryKey: ["host-onboarding"] }),
       queryClient.invalidateQueries({
         queryKey: getListTenantTranslationsQueryKey(tenantId),
       }),

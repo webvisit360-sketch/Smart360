@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { format } from "date-fns";
+import { Link } from "wouter";
 import { AlertCircle, Image as ImageIcon, Loader2, UserRoundCog } from "lucide-react";
 import {
   OwnerOnboardingRound,
@@ -297,6 +298,7 @@ function HostOnboardingReview({ tenantId }: { tenantId: string }) {
     <CardHeader className="gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <CardTitle className="min-w-0 break-words">Vsebina gostitelja</CardTitle>
+        {rounds[0]?.status === "draft" && <Button asChild data-testid="button-edit-host-form"><Link href={`/admin/tenants/${tenantId}/obrazec`}>Uredi obrazec</Link></Button>}
         {rounds[0]?.status === "submitted" && <Button variant="outline" onClick={() => reopenMutation.mutate(crypto.randomUUID())} disabled={reopenMutation.isPending}>{reopenMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Ponovno odpri obrazec</Button>}
       </div>
       {rounds.length > 1 && (

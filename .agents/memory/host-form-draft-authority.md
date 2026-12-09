@@ -9,6 +9,10 @@ description: Host form now edits a per-round review package; only the operator's
 
 **How to apply:** never reintroduce direct guide writes from onboarding save/submit. Package revision and equality must use key-sorted canonical JSON — jsonb reorders keys, so plain JSON.stringify made revisions unstable and caused false stale saves. Legacy media rows may have null tenant_id: scope media through item→category→section. Submit merges its body like an autosave so a last unsaved edit is not lost. Transfer overwrites guide fields edited meanwhile; the review UI flags them.
 
+**Operator editing (owner request, 2026-12-09):** the owner edits any host's form from admin with the owner session (»brez vpisa login in gesla« = no host credentials, not no admin auth). Same handlers serve both the host-self path and an owner-only tenant-URL path; the operator writes the same package and stays owner-attributed; the guide still changes only via transfer.
+
+**Why:** owner wants full entry/correction access per host without logging in as the host. **How to apply:** add any new form endpoint to both path sets and the central gate; private photo URLs must use the actor's path base (img tags cannot add headers).
+
 The client-side lessons below (baselines, rebases, recovery, media serialization) still apply to the form; statements that saves edit the canonical draft are historical.
 
 The host form and operator editor are two views of the same tenant draft. Intentional host edits to ordinary content are authorized draft edits, not suggestions that silently retain an operator's older value. The newer owner decision supersedes the old Creator-queue rule: submitted Okolica names create ordinary unpublished draft items directly; never enqueue new host recommendations.
