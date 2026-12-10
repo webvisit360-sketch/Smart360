@@ -1,0 +1,10 @@
+---
+name: Host import vision agent
+description: How the operator material import reads screenshots and cuts photos; why boxes come from the server.
+---
+- Pixel boxes come from the server's background-segmentation detector (candidates c1… drawn in magenta on the model copy); the model only picks a candidate. Model-proposed boxes are a fallback and are always snapped with sharp trim.
+  **Why:** vision models only approximate coordinates; an earlier colour-variance detector missed flat sky/white walls.
+- The model needs a non-entry destination for general accommodation photos ("accommodation" target → form's general photos, max 20); without it, exterior/room photos were dumped onto random untitled stay entries.
+- Untitled stay entries must be shown to the model with their category label, otherwise it cannot tell them apart.
+- Import stays fill-only; a re-import of the same material legitimately places 0 text items.
+- Verify with a real model probe after restarting the API workflow — a stale server silently runs the old prompt.

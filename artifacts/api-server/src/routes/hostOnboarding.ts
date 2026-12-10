@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Router, type IRouter, type Request, type Response } from "express";
 import sharp from "sharp";
 import multer from "multer";
+import { cropImportImage, prepareImportImage, type PreparedImportImage } from "../lib/hostImportVision";
 import {
   AllocateHostOnboardingPhotoUploadBody,
   AutosaveHostOnboardingBody,
@@ -70,6 +71,7 @@ import {
   HOST_IMPORT_MODEL,
   HOST_IMPORT_SCHEMA,
   buildHostImportPrompt,
+  type HostImportVisual,
   hostImportModel,
   planHostImport,
 } from "../lib/hostOnboardingImport";
@@ -1708,6 +1710,65 @@ function decodedFilename(originalname: string): string {
 
 const TEXT_FILE_RE = /\.(txt|md|markdown|csv|text)$/i;
 
+/**
+ * Import-only: a photo the model recognised as a general photo of the
+ * accommodation joins the form's general photos, sanitised exactly like a
+ * completed host upload (re-encoded JPEG, private object, max 20 per round).
+ */
+async function addImportedGeneralPhoto(
+  actor: FormActor,
+  buffer: Buffer,
+  fileName: string,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const stripped = await sharp(buffer).rotate()
+    .resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 82, mozjpeg: true })
+    .toBuffer();
+  const meta = await sharp(stripped).metadata();
+  const photoId = randomUUID();
+  const reserved = await db.transaction(async (tx) => {
+    const [round] = await tx.select().from(hostOnboardingRoundsTable).where(and(
+      eq(hostOnboardingRoundsTable.tenantId, actor.tenantId),
+      roundHost(actor.hostUserId),
+      eq(hostOnboardingRoundsTable.status, "draft"),
+    )).limit(1).for("update");
+    if (!round) return { ok: false as const, message: "Aktivni osnutek ne obstaja." };
+    const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` })
+      .from(hostOnboardingPhotosTable).where(eq(hostOnboardingPhotosTable.onboardingId, round.id));
+    if (Number(count) >= 20) return { ok: false as const, message: "Obrazec že ima največ 20 splošnih fotografij." };
+    const objectPath = hostOnboardingSanitizedObjectPath(actor.tenantId, round.id, photoId);
+    await tx.insert(hostOnboardingPhotosTable).values({
+      id: photoId,
+      onboardingId: round.id,
+      tenantId: actor.tenantId,
+      objectPath,
+      fileName: fileName.replace(/[^\p{L}\p{N}_. -]+/gu, "_").slice(0, 200),
+      contentType: "image/jpeg",
+      expectedSize: stripped.length,
+    });
+    return { ok: true as const, objectPath };
+  });
+  if (!reserved.ok) return reserved;
+  try {
+    await storage.getHostOnboardingSanitizedFileForWrite(reserved.objectPath).save(stripped, {
+      contentType: "image/jpeg",
+      metadata: { cacheControl: "private, no-store" },
+      resumable: false,
+    });
+    await db.update(hostOnboardingPhotosTable).set({
+      actualSize: stripped.length,
+      width: meta.width ?? null,
+      height: meta.height ?? null,
+      status: "ready",
+      completedAt: new Date(),
+    }).where(eq(hostOnboardingPhotosTable.id, photoId));
+    return { ok: true };
+  } catch {
+    await db.delete(hostOnboardingPhotosTable).where(eq(hostOnboardingPhotosTable.id, photoId));
+    return { ok: false, message: "Fotografije ni bilo mogoče shraniti." };
+  }
+}
+
 router.post(
   `${OPERATOR_FORM_BASE}/import`,
   (req, res, next) => {
@@ -1743,8 +1804,8 @@ router.post(
     const seen = new Set<string>();
     for (const file of files["images"] ?? []) {
       const name = decodedFilename(file.originalname);
-      if (!file.mimetype.startsWith("image/")) {
-        skippedFiles.push({ what: name, reason: "Datoteka ni slika." });
+      if (!file.mimetype.startsWith("image/") && !file.mimetype.startsWith("video/")) {
+        skippedFiles.push({ what: name, reason: "Datoteka ni slika ali video." });
         continue;
       }
       if (seen.has(name)) {
@@ -1778,10 +1839,38 @@ router.post(
       recommendationCategories: current.categories,
     };
     const imageNames = images.map((row) => row.name);
-    const prompt = buildHostImportPrompt(context, material || "(samo slike)", imageNames);
+    // Every picture is shown to the model; screenshots get their photo
+    // regions detected and outlined so crops are pixel-exact.
+    const prepared = new Map<string, PreparedImportImage>();
+    const videoNames = new Set<string>();
+    const visuals: HostImportVisual[] = [];
+    for (const [index, { name, file }] of images.entries()) {
+      if (file.mimetype.startsWith("video/")) {
+        videoNames.add(name);
+        visuals.push({ filename: name, header: `[Slika ${index + 1}] ${name} — video (vidno samo ime datoteke)`, dataUrl: null });
+        continue;
+      }
+      try {
+        const image = await prepareImportImage(file.buffer);
+        prepared.set(name, image);
+        const regions = image.candidates.length
+          ? `; označena območja fotografij: ${image.candidates.map(({ id, box }) => `${id} [${box.x0},${box.y0},${box.x1},${box.y1}]`).join(", ")}`
+          : "; brez samodejno označenih območij";
+        visuals.push({ filename: name, header: `[Slika ${index + 1}] ${name} — ${image.width} × ${image.height} px${regions}`, dataUrl: image.modelDataUrl });
+      } catch {
+        skippedFiles.push({ what: name, reason: "Slike ni bilo mogoče prebrati." });
+      }
+    }
+    const readable = images.filter((row) => videoNames.has(row.name) || prepared.has(row.name));
+    const readableNames = readable.map((row) => row.name);
+    if (!material && !readable.length) {
+      fail(res, 400, "Nobene datoteke ni bilo mogoče prebrati.");
+      return;
+    }
+    const prompt = buildHostImportPrompt(context, material || "(samo slike)", readableNames);
     let modelResult;
     try {
-      modelResult = await hostImportModel({ ...prompt, schema: HOST_IMPORT_SCHEMA });
+      modelResult = await hostImportModel({ ...prompt, schema: HOST_IMPORT_SCHEMA, images: visuals });
     } catch (error) {
       req.log.error({ err: error, tenantId: actor.tenantId }, "host onboarding import model failed");
       fail(res, 502, "Razvrščanje gradiva trenutno ni uspelo. Poskusite znova.");
@@ -1791,7 +1880,11 @@ router.post(
       fail(res, 502, "Razvrščanje gradiva ni vrnilo rezultata. Poskusite znova.");
       return;
     }
-    const plan = planHostImport(context, modelResult.content, imageNames);
+    const plan = planHostImport(
+      context, modelResult.content, readableNames,
+      Object.fromEntries([...prepared].map(([name, image]) => [name, image.candidates])),
+      videoNames,
+    );
     if (Object.keys(plan.patch).length) {
       const merged = ConfirmHostOnboardingSubmissionBody.safeParse({
         round: current.round.round,
@@ -1824,12 +1917,39 @@ router.post(
     const byName = new Map(images.map((row) => [row.name, row.file]));
     for (const target of plan.images) {
       const itemId = target.itemId ?? (target.newTitle ? titleToId.get(target.newTitle) : undefined);
-      const file = byName.get(target.filename);
-      if (!itemId || !file) {
+      const source = byName.get(target.source);
+      if ((!itemId && !target.general) || !source) {
         imageFailures.push({ what: target.filename, reason: "Ciljni vnos ni bil najden po shranjevanju." });
         continue;
       }
-      const staged = await stageEntryMedia(actor, itemId, file, false, (release) => releases.push(release));
+      let file = source;
+      if (target.crop) {
+        const image = prepared.get(target.source);
+        const cut = image ? await cropImportImage(image, target.crop.box, target.crop.snap) : null;
+        if (!cut?.ok) {
+          imageFailures.push({ what: target.filename, reason: cut?.reason ?? "Izreza ni bilo mogoče narediti." });
+          continue;
+        }
+        const base = target.source.replace(/\.[^.]+$/, "");
+        file = {
+          ...source,
+          originalname: `${base}-izrez.jpg`,
+          mimetype: "image/jpeg",
+          buffer: cut.buffer,
+          size: cut.buffer.length,
+        };
+      }
+      if (target.general) {
+        if (!file.mimetype.startsWith("image/")) {
+          imageFailures.push({ what: target.filename, reason: "Med splošne fotografije sodijo samo slike." });
+          continue;
+        }
+        const added = await addImportedGeneralPhoto(actor, file.buffer, target.filename);
+        if (added.ok) placedImages.push({ filename: target.filename, where: target.where });
+        else imageFailures.push({ what: target.filename, reason: added.message });
+        continue;
+      }
+      const staged = await stageEntryMedia(actor, itemId!, file, false, (release) => releases.push(release));
       if (staged.ok) placedImages.push({ filename: target.filename, where: target.where });
       else {
         if (staged.status >= 500) req.log.error({ err: staged.cause }, "host onboarding import media failed");
@@ -1847,6 +1967,7 @@ router.post(
       placed: plan.placed,
       skipped: [...skippedFiles, ...plan.skipped],
       images: placedImages,
+      screenshots: plan.screenshots,
       unassignedImages: [...plan.unassignedImages, ...imageFailures],
       cost: {
         model: HOST_IMPORT_MODEL,

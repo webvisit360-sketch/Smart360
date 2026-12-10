@@ -10,6 +10,7 @@ type ImportReport = {
   placed: Array<{ what: string; where: string }>;
   skipped: Array<{ what: string; reason: string }>;
   images: Array<{ filename: string; where: string }>;
+  screenshots?: Array<{ filename: string; crops: number }>;
   unassignedImages: Array<{ what: string; reason: string }>;
   cost: { model: string; inputTokens: number; outputTokens: number; usd: number | null };
 };
@@ -96,7 +97,7 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
         <DialogHeader>
           <DialogTitle>Uvozi gradivo v obrazec</DialogTitle>
           <DialogDescription>
-            Prilepite besedila ali naložite datoteke in slike. Vsebina se razporedi v ustrezna polja obrazca; slike po imenu datoteke k ustreznim vnosom. Izpolnjenih polj uvoz ne prepiše in v vodnik ne piše.
+            Prilepite besedila ali naložite datoteke, fotografije, videe in posnetke zaslona. Agent prebere tudi besedilo na posnetkih zaslona, iz njih izreže fotografije in vse razporedi v ustrezne kategorije obrazca. Izpolnjenih polj uvoz ne prepiše in v vodnik ne piše.
           </DialogDescription>
         </DialogHeader>
 
@@ -112,10 +113,10 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
           <div className="flex flex-wrap gap-2">
             <input ref={textInput} type="file" multiple accept=".txt,.md,.csv,text/plain,text/markdown,text/csv" className="hidden"
               onChange={(event) => { addFiles(event.target.files, "texts"); event.target.value = ""; }} />
-            <input ref={imageInput} type="file" multiple accept="image/*" className="hidden" data-testid="input-import-images"
+            <input ref={imageInput} type="file" multiple accept="image/*,video/*" className="hidden" data-testid="input-import-images"
               onChange={(event) => { addFiles(event.target.files, "images"); event.target.value = ""; }} />
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => textInput.current?.click()}><FileText className="w-4 h-4 mr-2" />Besedilne datoteke</Button>
-            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => imageInput.current?.click()}><ImagePlus className="w-4 h-4 mr-2" />Slike</Button>
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => imageInput.current?.click()}><ImagePlus className="w-4 h-4 mr-2" />Slike, videi, posnetki zaslona</Button>
           </div>
           {texts.length + images.length > 0 && (
             <ul className="flex flex-wrap gap-2" aria-label="Izbrane datoteke">
@@ -123,7 +124,7 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
               {images.map((file, index) => <FileChip key={`i${index}`} name={file.name} disabled={busy} onRemove={() => setImages((prev) => prev.filter((_, i) => i !== index))} />)}
             </ul>
           )}
-          <p className="text-xs text-[#66716A]">Slike poimenujte po kraju ali temi (npr. »Plaža Strunjan.jpg«, »Parkirišče.jpg«). Največ {MAX_IMAGES} slik in {MAX_TEXTS} besedilnih datotek na uvoz.</p>
+          <p className="text-xs text-[#66716A]">Agent razpozna vsebino slik; ime datoteke po kraju ali temi (npr. »Plaža Strunjan.jpg«) pomaga. Video dodeli po imenu datoteke. Največ {MAX_IMAGES} slik ali videov (do 30 MB) in {MAX_TEXTS} besedilnih datotek na uvoz.</p>
           {error && <p role="alert" className="text-sm rounded-[10px] border px-3 py-2 text-[#121A14]" style={{ borderColor: "#DD9A2B" }}>{error}</p>}
           <div className="flex justify-end">
             <Button onClick={() => void submit()} disabled={!canSubmit} data-testid="button-run-import">
@@ -137,6 +138,7 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
             Razporejeno: <strong>{report.placed.length}</strong> · slik: <strong>{report.images.length}</strong> · preskočeno: <strong>{report.skipped.length + report.unassignedImages.length}</strong>
           </p>
           <ReportList title="Razporejeno v obrazec" tone="ok" rows={report.placed} />
+          <ReportList title="Prebrani posnetki zaslona" tone="ok" rows={(report.screenshots ?? []).map((row) => ({ what: row.filename, where: row.crops ? `besedilo razporejeno zgoraj · izrezanih fotografij: ${row.crops}` : "besedilo razporejeno zgoraj · brez fotografij za izrez" }))} />
           <ReportList title="Slike" tone="ok" rows={report.images.map((row) => ({ what: row.filename, where: row.where }))} />
           <ReportList title="Slike brez mesta" tone="warn" rows={report.unassignedImages} />
           <ReportList title="Preskočeno" tone="warn" rows={report.skipped} />

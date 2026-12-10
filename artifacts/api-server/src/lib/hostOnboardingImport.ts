@@ -4,6 +4,7 @@ import type {
   HostOnboardingData,
 } from "@workspace/db";
 import { calculateCreatorC1Cost } from "./creatorC1";
+import { validBox, type ImportBox } from "./hostImportVision";
 
 /**
  * Operator material import into a host's review package.
@@ -26,11 +27,31 @@ export type HostImportModelOutput = {
   recommendations: Array<{ categoryKey: string; name: string }>;
   entryTexts: Array<{ itemId: string; body: string }>;
   newEntries: Array<{ ref: string; categoryId: string; title: string; body: string }>;
-  images: Array<{ filename: string; target: string; reason: string }>;
+  images: Array<{
+    filename: string;
+    /** photo: use as is; screenshot: read + cut photos out; other: read only. */
+    kind?: "photo" | "screenshot" | "other";
+    target: string;
+    reason: string;
+    crops?: Array<{
+      candidate: string;
+      x0: number; y0: number; x1: number; y1: number;
+      target: string;
+      reason: string;
+    }>;
+  }>;
   unplaced: Array<{ excerpt: string; reason: string }>;
 };
 
-export type HostImportModel = (input: { system: string; user: string; schema: object }) => Promise<{
+/** One uploaded file as the model sees it (videos only by name). */
+export type HostImportVisual = { filename: string; header: string; dataUrl: string | null };
+
+export type HostImportModel = (input: {
+  system: string;
+  user: string;
+  schema: object;
+  images?: HostImportVisual[];
+}) => Promise<{
   content: HostImportModelOutput | null;
   inputTokens: number;
   outputTokens: number;
@@ -70,7 +91,18 @@ export const HOST_IMPORT_SCHEMA = obj({
   recommendations: arr(obj({ categoryKey: str, name: str })),
   entryTexts: arr(obj({ itemId: str, body: str })),
   newEntries: arr(obj({ ref: str, categoryId: str, title: str, body: str })),
-  images: arr(obj({ filename: str, target: str, reason: str })),
+  images: arr(obj({
+    filename: str,
+    kind: { type: "string", enum: ["photo", "screenshot", "other"] },
+    target: str,
+    reason: str,
+    crops: arr(obj({
+      candidate: str,
+      x0: { type: "integer" }, y0: { type: "integer" }, x1: { type: "integer" }, y1: { type: "integer" },
+      target: str,
+      reason: str,
+    })),
+  })),
   unplaced: arr(obj({ excerpt: str, reason: str })),
 });
 
@@ -93,6 +125,7 @@ export function buildHostImportPrompt(
 ): { system: string; user: string } {
   const d = context.data;
   const stayItems = (d.canonicalItems ?? []).filter((row) => row.sectionKey === "stay");
+  const categoryLabel = new Map(context.contentSections.flatMap((s) => s.categories.map((c) => [c.id, c.label] as const)));
   const state = {
     fields: Object.fromEntries(SCALAR_FIELDS.map((key) => [key, d[key] ? "(izpolnjeno)" : ""])),
     contacts: d.contacts.map((row) => row.name),
@@ -107,10 +140,17 @@ export function buildHostImportPrompt(
     stayEntries: stayItems.map((row) => ({
       itemId: row.id,
       categoryKey: row.categoryKey,
+      category: categoryLabel.get(row.categoryId) ?? "",
       title: row.title,
       hasText: Boolean(plain(row.body)),
     })),
     offerEntries: (d.canonicalItems ?? []).filter((row) => row.sectionKey === "offer")
+      .map((row) => ({ itemId: row.id, title: row.title })),
+    // Image targets only: existing event and nearby-place entries.
+    eventEntries: (d.canonicalItems ?? []).filter((row) => row.categoryKey === "events")
+      .map((row) => ({ itemId: row.id, title: row.title })),
+    placeEntries: (d.canonicalItems ?? [])
+      .filter((row) => ["explore", "services"].includes(row.sectionKey) && row.categoryKey !== "events")
       .map((row) => ({ itemId: row.id, title: row.title })),
   };
   const system = [
@@ -122,7 +162,10 @@ export function buildHostImportPrompt(
     "recommendations: places nearby the host recommends (restaurants, beaches, trips, shops...), categoryKey from recommendationCategories, name only.",
     "entryTexts: text for an EXISTING stay entry (itemId from stayEntries) that has hasText=false and whose topic matches the material. Plain text, paragraphs separated by blank lines.",
     "newEntries: house information that matches a stayCategory but no existing entry; ref is a short unique id you choose (e.g. n1), categoryId from stayCategories.",
-    "images: for EVERY image filename, choose target: an itemId from stayEntries/offerEntries, a ref from newEntries, or an empty string when nothing fits. Match by the filename (it names the place or topic). reason: one short Slovenian sentence.",
+    "You see every uploaded image after its [Slika] header (videos are listed by filename only). Read them like a person: screenshots of web pages, booking listings, social posts, chats, flyers, menus, price lists and PDF pages are material exactly like pasted text, so sort everything they say into fields, contacts, offers, events, recommendations and entries.",
+    "images: one row for EVERY uploaded file (filename exactly as in the header). kind: \"photo\" = a real photograph (or a video) to use as it is; \"screenshot\" = a screen capture or scanned page; \"other\" = logo, map, icon, document without a usable photograph.",
+    "Image targets: an itemId from stayEntries, offerEntries, eventEntries or placeEntries, or a ref from newEntries, matching what the picture SHOWS (use the filename and the surrounding text of a screenshot as hints); \"accommodation\" for general photos of the host's own accommodation (exterior, rooms, pool, garden, view) when no entry fits better; empty string when nothing fits (also for places that exist only as new recommendations).",
+    "For kind photo: target = where the whole photo belongs, crops = []. For kind screenshot/other: target = \"\" and crops lists every real photograph inside it that belongs to an entry: candidate = the id of the magenta outlined region (c1, c2, ...) when that region is exactly the photo, otherwise \"\" and give the photo's box x0,y0,x1,y1 in per-mille (0-1000) of the image width and height; never crop maps, logos, icons, buttons, ads, text or user avatars. reason: one short Slovenian sentence.",
     "unplaced: any material you could not place, with a short Slovenian reason.",
     "Place each piece of information exactly once: if it matches an existing stay entry (e.g. parking), put it in entryTexts or newEntries, not also in houseRulesParking.",
     "Recommendation and offer names are proper names as a guest would see them (e.g. \"Restavracija Bujol\", \"Simonov zaliv\"), capitalised, without filler words.",
@@ -130,7 +173,7 @@ export function buildHostImportPrompt(
   ].join("\n");
   const user = [
     `<current_form_state>\n${JSON.stringify(state)}\n</current_form_state>`,
-    `<image_filenames>\n${JSON.stringify(imageNames)}\n</image_filenames>`,
+    `<uploaded_files>\n${JSON.stringify(imageNames)}\n</uploaded_files>`,
     `<material>\n${material}\n</material>`,
   ].join("\n");
   return { system, user };
@@ -144,7 +187,21 @@ export type HostImportPlan = {
   placed: HostImportReportLine[];
   skipped: HostImportSkip[];
   /** filename → existing item id, or new-entry title (resolved after save). */
-  images: Array<{ filename: string; itemId: string | null; newTitle: string | null; where: string }>;
+  images: Array<{
+    /** Report label (file name, or "name — izrez N" for a crop). */
+    filename: string;
+    /** Uploaded file the image comes from. */
+    source: string;
+    itemId: string | null;
+    newTitle: string | null;
+    /** Goes to the accommodation's general photos instead of an entry. */
+    general: boolean;
+    where: string;
+    /** Cut this region out of the file; null = use the whole file. */
+    crop: { box: ImportBox; snap: boolean } | null;
+  }>;
+  /** Screenshots that were read (their text is sorted above). */
+  screenshots: Array<{ filename: string; crops: number }>;
   unassignedImages: HostImportSkip[];
 };
 
@@ -195,6 +252,9 @@ export function planHostImport(
   context: HostImportContext,
   out: HostImportModelOutput,
   imageNames: string[],
+  /** Detected photo regions per screenshot filename. */
+  candidates: Record<string, Array<{ id: string; box: ImportBox }>> = {},
+  videoNames: ReadonlySet<string> = new Set(),
 ): HostImportPlan {
   const d = context.data;
   const patch: Partial<HostOnboardingData> = {};
@@ -359,21 +419,60 @@ export function planHostImport(
   }
   if (canonical.length) patch.canonicalItems = canonical;
 
+  const categoryLabels = new Map(context.contentSections.flatMap((s) => s.categories.map((c) => [c.id, c.label] as const)));
+  const entryName = (item: HostOnboardingCanonicalItem) =>
+    item.title.trim() || `${categoryLabels.get(item.categoryId) ?? "vnos"} (brez naslova)`;
   const images: HostImportPlan["images"] = [];
   const unassignedImages: HostImportSkip[] = [];
+  const screenshots: HostImportPlan["screenshots"] = [];
   const proposals = new Map((out.images ?? []).map((row) => [row.filename, row]));
+  const resolve = (target: string) => {
+    if (target === "accommodation") {
+      return { itemId: null, newTitle: null, general: true, where: "Splošne fotografije nastanitve" };
+    }
+    const item = items.get(target);
+    if (item) return { itemId: item.id, newTitle: null, general: false, where: `Vnos »${entryName(item)}«` };
+    const newTitle = newByRef.get(target);
+    if (newTitle) return { itemId: null, newTitle, general: false, where: `Nov vnos »${newTitle}«` };
+    return null;
+  };
   for (const filename of imageNames) {
     const proposal = proposals.get(filename);
-    const item = proposal ? items.get(proposal.target) : undefined;
-    const newTitle = proposal ? newByRef.get(proposal.target) : undefined;
-    if (item) images.push({ filename, itemId: item.id, newTitle: null, where: `Vnos »${item.title}«` });
-    else if (newTitle) images.push({ filename, itemId: null, newTitle, where: `Nov vnos »${newTitle}«` });
-    else unassignedImages.push({ what: filename, reason: proposal?.reason || "Ime datoteke ne ustreza nobenemu vnosu." });
+    const kind = videoNames.has(filename) ? "photo" : proposal?.kind ?? "photo";
+    if (kind === "photo") {
+      const target = proposal ? resolve(proposal.target) : null;
+      if (target) images.push({ filename, source: filename, ...target, crop: null });
+      else unassignedImages.push({ what: filename, reason: proposal?.reason || "Ne ustreza nobenemu vnosu." });
+      continue;
+    }
+    let crops = 0;
+    const regions = new Map((candidates[filename] ?? []).map((row) => [row.id, row.box]));
+    const used = new Set<string>();
+    for (const [index, crop] of (proposal?.crops ?? []).entries()) {
+      const label = `${filename} — izrez ${index + 1}`;
+      const target = resolve(crop.target);
+      if (!target) {
+        unassignedImages.push({ what: label, reason: crop.reason || "Ne ustreza nobenemu vnosu." });
+        continue;
+      }
+      const detected = crop.candidate ? regions.get(crop.candidate) : undefined;
+      const box = detected ?? validBox(crop);
+      if (!box) {
+        unassignedImages.push({ what: label, reason: "Položaj fotografije na posnetku ni veljaven." });
+        continue;
+      }
+      const key = `${box.x0},${box.y0},${box.x1},${box.y1}|${target.itemId ?? target.newTitle ?? "general"}`;
+      if (used.has(key)) continue;
+      used.add(key);
+      crops += 1;
+      images.push({ filename: label, source: filename, ...target, crop: { box, snap: !detected } });
+    }
+    screenshots.push({ filename, crops });
   }
   for (const row of out.unplaced ?? []) {
     if (row.excerpt.trim()) skipped.push({ what: row.excerpt.trim().slice(0, 120), reason: row.reason });
   }
-  return { patch, placed, skipped, images, unassignedImages };
+  return { patch, placed, skipped, images, unassignedImages, screenshots };
 }
 
 function newEntry(id: string, category: Category, title: string, body: string): HostOnboardingCanonicalItem {
@@ -397,16 +496,29 @@ export const hostImportModel: HostImportModel = async (input) => {
   const { openai } = await import("@workspace/integrations-openai-ai-server");
   const response = await openai.chat.completions.create({
     model: HOST_IMPORT_MODEL,
-    max_completion_tokens: 16_384,
+    max_completion_tokens: 32_768,
     messages: [
       { role: "system", content: input.system },
-      { role: "user", content: input.user },
+      {
+        role: "user",
+        content: input.images?.length
+          ? [
+              { type: "text" as const, text: input.user },
+              ...input.images.flatMap((image) => [
+                { type: "text" as const, text: image.header },
+                ...(image.dataUrl
+                  ? [{ type: "image_url" as const, image_url: { url: image.dataUrl, detail: "high" as const } }]
+                  : []),
+              ]),
+            ]
+          : input.user,
+      },
     ],
     response_format: {
       type: "json_schema",
       json_schema: { name: "host_onboarding_import", strict: true, schema: input.schema as Record<string, unknown> },
     },
-  }, { signal: AbortSignal.timeout(180_000) });
+  }, { signal: AbortSignal.timeout(300_000) });
   const content = response.choices[0]?.message?.content;
   const provider = response as unknown as {
     cost?: number;
