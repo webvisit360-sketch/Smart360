@@ -3694,6 +3694,7 @@ components:
         name: { type: string, maxLength: 500 }
         date: { type: string }
         time: { type: string }
+        description: { type: string, maxLength: 4000, description: Plain-text event details (more dates, end time, contacts) }
     HostOnboardingMedia:
       type: object
       additionalProperties: false
@@ -4050,6 +4051,7 @@ components:
                     name: { type: string }
                     date: { type: string }
                     time: { type: string }
+                    description: { type: string }
                     status: { type: string }
               photos:
                 type: array

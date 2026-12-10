@@ -8,6 +8,7 @@ import {
 } from "@workspace/db";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
+import { htmlToParagraphs, paragraphsToHtml } from "./hostOnboardingImport";
 
 type Transaction = Parameters<Parameters<typeof import("@workspace/db").db.transaction>[0]>[0];
 type Patch = Partial<HostOnboardingData>;
@@ -113,6 +114,9 @@ export async function readCanonicalHostOnboarding(
     id: row.id,
     name: text(row.title),
     ...eventParts(row.eventStart),
+    // Only present when the entry has details, so packages saved before
+    // event details existed still compare equal to an unchanged guide.
+    ...(htmlToParagraphs(row.body) ? { description: htmlToParagraphs(row.body) } : {}),
   }));
   const eventIds = new Set(eventRows.map((row) => row.id));
   const canonicalRecommendations = items
@@ -592,11 +596,17 @@ export async function applyCanonicalHostOnboardingPatch(
     const kept: string[] = [];
     for (const [position, event] of patch.events.entries()) {
       const existing = byId.get(event.id);
+      // The body changes only when the plain-text details really changed, so
+      // rich formatting from the guide editor survives an unchanged round trip.
+      const description = event.description?.trim();
+      const bodyChanged = description !== undefined &&
+        description !== htmlToParagraphs(existing?.body).trim();
       const values = {
         title: event.name,
         eventStart: event.date && event.time ? `${event.date}T${event.time}:00` : null,
         position,
         deletedAt: null,
+        ...(bodyChanged ? { body: description ? paragraphsToHtml(description) : null } : {}),
       };
       if (existing) {
         await tx.update(itemsTable).set(values).where(eq(itemsTable.id, existing.id));

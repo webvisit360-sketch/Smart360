@@ -111,7 +111,7 @@ export function normalizeCanonicalSaveBaseline(
       entries: (category.entries || []).filter((entry) => entry.name.trim()),
     })),
     events: data.events?.filter((row) =>
-      row.name.trim() || row.date.trim() || row.time.trim()
+      row.name.trim() || row.date.trim() || row.time.trim() || row.description?.trim()
     ) || [],
     canonicalItems: data.canonicalItems?.filter((row) =>
       !row.id.startsWith("new-") ||
@@ -2174,7 +2174,7 @@ export default function HostOnboarding() {
                
                <div className="space-y-4">
                   {(formData.events || []).map((event, i) => (
-                     <Fragment key={event.id}><div className="min-w-0 bg-white border border-[#E8EBE6] rounded-[10px] p-4 md:p-3 flex flex-col md:flex-row gap-3">
+                     <Fragment key={event.id}><div className="min-w-0 bg-white border border-[#E8EBE6] rounded-[10px] p-4 md:p-3 flex flex-col gap-3"><div className="min-w-0 flex flex-col md:flex-row gap-3">
                       <input 
                         aria-label={`Naziv dogodka ${i + 1}`}
                         type="text" 
@@ -2224,6 +2224,21 @@ export default function HostOnboarding() {
                           <X className="w-[18px] h-[18px]" strokeWidth={2.5} />
                         </button>
                       </div>
+                    </div>
+                      <textarea
+                        aria-label={`Podrobnosti dogodka ${i + 1}`}
+                        data-testid={`input-event-description-${i}`}
+                        placeholder="Podrobnosti (neobvezno): dodatni termini, do kdaj traja, nastopajoči, kontakt …"
+                        value={event.description ?? ""}
+                        maxLength={4000}
+                        rows={(event.description ?? "").trim() ? 4 : 2}
+                        onChange={(e) => updateData(d => {
+                          const newEvents = [...(d.events || [])];
+                          newEvents[i] = { ...event, description: e.target.value };
+                          return { ...d, events: newEvents };
+                        })}
+                        className="min-w-0 w-full bg-white border border-[#E8EBE6] rounded-[10px] px-4 py-2.5 text-[15px] leading-relaxed outline-none focus:border-[#157347] resize-y"
+                      />
                     </div>{renderEntryGpx(event.id)}</Fragment>
                   ))}
                    <div className="min-w-0 bg-white border border-[#E8EBE6] rounded-[10px] p-4 md:p-3 flex flex-col md:flex-row gap-3">

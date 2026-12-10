@@ -152,6 +152,7 @@ test("development copy: admin and host onboarding are two views over one unpubli
       name: "Poletni koncert",
       date: "2026-08-11",
       time: "19:30",
+      description: "Dogodek v operaterjevem osnutku.",
     }]);
     const canonicalItemsById = new Map(first.canonicalItems?.map((row) => [row.id, row]));
     assert.equal(

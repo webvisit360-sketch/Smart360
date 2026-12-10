@@ -476,6 +476,8 @@ export const getHostOnboardingResponseDataEventsItemIdMax = 100;
 
 export const getHostOnboardingResponseDataEventsItemNameMax = 500;
 
+export const getHostOnboardingResponseDataEventsItemDescriptionMax = 4000;
+
 export const getHostOnboardingResponseDataEventsMax = 100;
 
 export const getHostOnboardingResponseDataMediaItemDurationSecMin = 0;
@@ -548,7 +550,8 @@ export const GetHostOnboardingResponse = zod.object({
   "id": zod.string().min(1).max(getHostOnboardingResponseDataEventsItemIdMax),
   "name": zod.string().max(getHostOnboardingResponseDataEventsItemNameMax),
   "date": zod.string(),
-  "time": zod.string()
+  "time": zod.string(),
+  "description": zod.string().max(getHostOnboardingResponseDataEventsItemDescriptionMax).optional().describe('Plain-text event details (more dates')
 })).max(getHostOnboardingResponseDataEventsMax),
   "media": zod.array(zod.object({
   "id": zod.string(),
@@ -718,6 +721,8 @@ export const autosaveHostOnboardingBodyDataEventsItemIdMax = 100;
 
 export const autosaveHostOnboardingBodyDataEventsItemNameMax = 500;
 
+export const autosaveHostOnboardingBodyDataEventsItemDescriptionMax = 4000;
+
 export const autosaveHostOnboardingBodyDataMediaItemDurationSecMin = 0;
 
 export const autosaveHostOnboardingBodyDataMediaItemWidthMin = 0;
@@ -784,7 +789,8 @@ export const AutosaveHostOnboardingBody = zod.object({
   "id": zod.string().min(1).max(autosaveHostOnboardingBodyDataEventsItemIdMax),
   "name": zod.string().max(autosaveHostOnboardingBodyDataEventsItemNameMax),
   "date": zod.string(),
-  "time": zod.string()
+  "time": zod.string(),
+  "description": zod.string().max(autosaveHostOnboardingBodyDataEventsItemDescriptionMax).optional().describe('Plain-text event details (more dates')
 })).optional(),
   "media": zod.array(zod.object({
   "id": zod.string(),
@@ -915,6 +921,8 @@ export const saveHostOnboardingBodyDataEventsItemIdMax = 100;
 
 export const saveHostOnboardingBodyDataEventsItemNameMax = 500;
 
+export const saveHostOnboardingBodyDataEventsItemDescriptionMax = 4000;
+
 export const saveHostOnboardingBodyDataMediaItemDurationSecMin = 0;
 
 export const saveHostOnboardingBodyDataMediaItemWidthMin = 0;
@@ -981,7 +989,8 @@ export const SaveHostOnboardingBody = zod.object({
   "id": zod.string().min(1).max(saveHostOnboardingBodyDataEventsItemIdMax),
   "name": zod.string().max(saveHostOnboardingBodyDataEventsItemNameMax),
   "date": zod.string(),
-  "time": zod.string()
+  "time": zod.string(),
+  "description": zod.string().max(saveHostOnboardingBodyDataEventsItemDescriptionMax).optional().describe('Plain-text event details (more dates')
 })).optional(),
   "media": zod.array(zod.object({
   "id": zod.string(),
@@ -1144,6 +1153,8 @@ export const createHostOnboardingCategoryResponseDataEventsItemIdMax = 100;
 
 export const createHostOnboardingCategoryResponseDataEventsItemNameMax = 500;
 
+export const createHostOnboardingCategoryResponseDataEventsItemDescriptionMax = 4000;
+
 export const createHostOnboardingCategoryResponseDataEventsMax = 100;
 
 export const createHostOnboardingCategoryResponseDataMediaItemDurationSecMin = 0;
@@ -1216,7 +1227,8 @@ export const CreateHostOnboardingCategoryResponse = zod.object({
   "id": zod.string().min(1).max(createHostOnboardingCategoryResponseDataEventsItemIdMax),
   "name": zod.string().max(createHostOnboardingCategoryResponseDataEventsItemNameMax),
   "date": zod.string(),
-  "time": zod.string()
+  "time": zod.string(),
+  "description": zod.string().max(createHostOnboardingCategoryResponseDataEventsItemDescriptionMax).optional().describe('Plain-text event details (more dates')
 })).max(createHostOnboardingCategoryResponseDataEventsMax),
   "media": zod.array(zod.object({
   "id": zod.string(),
@@ -1393,6 +1405,8 @@ export const confirmHostOnboardingSubmissionBodyDataOneEventsItemIdMax = 100;
 
 export const confirmHostOnboardingSubmissionBodyDataOneEventsItemNameMax = 500;
 
+export const confirmHostOnboardingSubmissionBodyDataOneEventsItemDescriptionMax = 4000;
+
 export const confirmHostOnboardingSubmissionBodyDataOneEventsMax = 100;
 
 export const confirmHostOnboardingSubmissionBodyDataOneMediaItemDurationSecMin = 0;
@@ -1462,7 +1476,8 @@ export const ConfirmHostOnboardingSubmissionBody = zod.object({
   "id": zod.string().min(1).max(confirmHostOnboardingSubmissionBodyDataOneEventsItemIdMax),
   "name": zod.string().max(confirmHostOnboardingSubmissionBodyDataOneEventsItemNameMax),
   "date": zod.string(),
-  "time": zod.string()
+  "time": zod.string(),
+  "description": zod.string().max(confirmHostOnboardingSubmissionBodyDataOneEventsItemDescriptionMax).optional().describe('Plain-text event details (more dates')
 })).max(confirmHostOnboardingSubmissionBodyDataOneEventsMax),
   "media": zod.array(zod.object({
   "id": zod.string(),
@@ -1644,6 +1659,8 @@ export const getOwnerHostOnboardingResponseRoundsItemDataEventsItemIdMax = 100;
 
 export const getOwnerHostOnboardingResponseRoundsItemDataEventsItemNameMax = 500;
 
+export const getOwnerHostOnboardingResponseRoundsItemDataEventsItemDescriptionMax = 4000;
+
 export const getOwnerHostOnboardingResponseRoundsItemDataEventsMax = 100;
 
 export const getOwnerHostOnboardingResponseRoundsItemDataMediaItemDurationSecMin = 0;
@@ -1717,7 +1734,8 @@ export const GetOwnerHostOnboardingResponse = zod.object({
   "id": zod.string().min(1).max(getOwnerHostOnboardingResponseRoundsItemDataEventsItemIdMax),
   "name": zod.string().max(getOwnerHostOnboardingResponseRoundsItemDataEventsItemNameMax),
   "date": zod.string(),
-  "time": zod.string()
+  "time": zod.string(),
+  "description": zod.string().max(getOwnerHostOnboardingResponseRoundsItemDataEventsItemDescriptionMax).optional().describe('Plain-text event details (more dates')
 })).max(getOwnerHostOnboardingResponseRoundsItemDataEventsMax),
   "media": zod.array(zod.object({
   "id": zod.string(),
@@ -1831,6 +1849,7 @@ export const GetOwnerHostOnboardingResponse = zod.object({
   "name": zod.string().optional(),
   "date": zod.string().optional(),
   "time": zod.string().optional(),
+  "description": zod.string().optional(),
   "status": zod.string().optional()
 })).optional(),
   "photos": zod.array(zod.object({

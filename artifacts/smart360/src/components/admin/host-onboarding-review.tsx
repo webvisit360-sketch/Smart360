@@ -256,6 +256,7 @@ export function RoundReview({
         {round.events.length ? <ul className="space-y-2">{round.events.map((event) => (
           <li key={event.id} className="rounded-lg bg-muted/50 p-3 text-sm flex flex-wrap justify-between gap-2">
             <b className="min-w-0 break-words">{event.name || "Dogodek brez naziva"}</b><span>{event.date || "Brez datuma"} · {event.time || "Brez ure"}</span>
+            {event.description && <p className="basis-full whitespace-pre-line break-words text-muted-foreground">{event.description}</p>}
           </li>
         ))}</ul> : <p className="text-sm text-muted-foreground">Ni predlaganih dogodkov.</p>}
       </section>

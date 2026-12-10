@@ -204,6 +204,22 @@ test("canonical onboarding reads admin draft and partial form saves preserve ric
     assert.deepEqual(after.events.map(({ name, date, time }) => ({ name, date, time })), [
       { name: "Koncert", date: "2026-08-11", time: "19:30" },
     ]);
+    assert.equal(after.events[0]!.description, undefined, "events without details carry no description");
+
+    // Event details become the entry body; an unchanged round trip keeps rich formatting.
+    const eventId = after.events[0]!.id;
+    await db.transaction((tx) => applyCanonicalHostOnboardingPatch(tx, tenantId, {
+      events: [{ ...after.events[0]!, description: "Tudi 12. 8. ob 19:30.\n\nInfo: Ana <041 1>" }],
+    }));
+    const [eventRow] = await db.select().from(itemsTable).where(eq(itemsTable.id, eventId));
+    assert.equal(eventRow?.body, "<p>Tudi 12. 8. ob 19:30.</p><p>Info: Ana &lt;041 1&gt;</p>");
+    await db.update(itemsTable).set({ body: "<p><strong>Tudi 12. 8.</strong> ob 19:30.</p><p>Info: Ana &lt;041 1&gt;</p>" })
+      .where(eq(itemsTable.id, eventId));
+    const rich = await db.transaction((tx) => readCanonicalHostOnboarding(tx, tenantId, workflow()));
+    assert.equal(rich.events[0]!.description, "Tudi 12. 8. ob 19:30.\n\nInfo: Ana <041 1>");
+    await db.transaction((tx) => applyCanonicalHostOnboardingPatch(tx, tenantId, { events: rich.events }));
+    const [richRow] = await db.select().from(itemsTable).where(eq(itemsTable.id, eventId));
+    assert.equal(richRow?.body, "<p><strong>Tudi 12. 8.</strong> ob 19:30.</p><p>Info: Ana &lt;041 1&gt;</p>");
 
     const canonical = { title: "Grad", categoryKey: "culture" };
     assert.equal(recommendationNeedsCreatorQueue(

@@ -79,6 +79,8 @@ export type HostOnboardingEvent = {
   name: string;
   date: string;
   time: string;
+  /** Plain-text details: further dates, end time, contacts. Becomes the entry body. */
+  description?: string;
 };
 export type HostOnboardingData = {
   accommodationName: string;

@@ -1291,6 +1291,7 @@ export async function ownerHostOnboarding(tenantId: string) {
           name: event.name,
           eventDate: event.date,
           eventTime: event.time,
+          description: event.description ?? "",
           status: "reviewed",
           createdAt: round.updatedAt,
         })),

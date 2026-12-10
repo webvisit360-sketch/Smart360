@@ -33,7 +33,7 @@ export interface HostOnboardingData {
     name: string;
     entries: Array<{ id: string; name: string }>;
   }>;
-  events?: Array<{ id: string; name: string; date: string; time: string }>;
+  events?: Array<{ id: string; name: string; date: string; time: string; description?: string }>;
   /**
    * Canonical tenant media. Omit this property to preserve all media; when it
    * is supplied, every existing row and stable ID must be retained.
@@ -655,7 +655,7 @@ export interface OwnerOnboardingRound extends Omit<HostOnboardingResponse, "tena
     categoryId: string | null;
     entries: Array<{ id: string; name: string; itemId: string | null; existingArchived?: boolean; materializationStatus: "created" | "created_without_coordinates" | "matched_existing" | null }>;
   }>;
-  events: Array<{ id: string; name: string; date: string; time: string; status: "pending" }>;
+  events: Array<{ id: string; name: string; date: string; time: string; description?: string; status: "pending" }>;
   notification: {
     status: "pending" | "sending" | "sent" | "failed";
     recipient: string;

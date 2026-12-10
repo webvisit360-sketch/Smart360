@@ -71,7 +71,11 @@ test("operator opens a form without a host account and imports material into the
       },
       contacts: [{ name: "Ana", phone: "+386 40 111 222" }],
       offers: [{ name: "Izposoja koles", price: "15 € / dan", categoryId: state.offerCategories[0]?.categoryId ?? "" }],
-      events: [{ name: "Vaški praznik", date: "2027-07-04", time: "18:00" }],
+      events: [
+        { name: "Vaški praznik", date: "2027-07-04", time: "18:00", description: "Odprto tudi 5. 7. od 10:00.\n\nInformacije: Maja 041 374 851." },
+        { name: "Vaški praznik", date: "2027-07-04", time: "", description: "Do 2. ure zjutraj." },
+        { name: "Vaški praznik", date: "2027-07-04", time: "18:00", description: "" },
+      ],
       recommendations: [{ categoryKey: state.recommendationCategories[0]!.key, name: "Gostilna Pri Mostu" }],
       entryTexts: [
         ...(empty ? [{ itemId: empty.itemId, body: "Prvi odstavek.\n\nDrugi odstavek." }] : []),
@@ -157,7 +161,9 @@ test("operator opens a form without a host account and imports material into the
   assert.equal(data.accommodationName, before!.round.draftData.accommodationName);
   assert.ok(data.contacts.some((row) => row.name === "Ana"));
   assert.ok(data.offers.some((row) => row.name === "Izposoja koles"));
-  assert.ok(data.events.some((row) => row.name === "Vaški praznik" && row.date === "2027-07-04"));
+  const festival = data.events.filter((row) => row.name === "Vaški praznik");
+  assert.equal(festival.length, 1, "extra details merge into the same event");
+  assert.equal(festival[0]!.description, "Odprto tudi 5. 7. od 10:00.\n\nInformacije: Maja 041 374 851.\n\nDo 2. ure zjutraj.");
   assert.ok(data.recommendations.some((row) => row.name === "Gostilna Pri Mostu"));
   const created = data.canonicalItems!.find((row) => row.title === "Uvožen vnos");
   assert.ok(created, "new entry is in the package");

@@ -405,6 +405,11 @@ export interface HostOnboardingEvent {
   name: string;
   date: string;
   time: string;
+  /**
+     * Plain-text event details (more dates
+     * @maxLength 4000
+     */
+  description?: string;
 }
 
 export type HostOnboardingMediaKind = typeof HostOnboardingMediaKind[keyof typeof HostOnboardingMediaKind];
@@ -899,6 +904,7 @@ export type OwnerHostOnboardingResponseRoundsItemEventsItem = {
   name?: string;
   date?: string;
   time?: string;
+  description?: string;
   status?: string;
 };
 

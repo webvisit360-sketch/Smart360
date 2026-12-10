@@ -22,7 +22,7 @@ export type HostImportModelOutput = {
   fields: Record<ScalarField, string>;
   contacts: Array<{ name: string; phone: string }>;
   offers: Array<{ name: string; price: string; categoryId: string }>;
-  events: Array<{ name: string; date: string; time: string }>;
+  events: Array<{ name: string; date: string; time: string; description: string }>;
   recommendations: Array<{ categoryKey: string; name: string }>;
   entryTexts: Array<{ itemId: string; body: string }>;
   newEntries: Array<{ ref: string; categoryId: string; title: string; body: string }>;
@@ -66,7 +66,7 @@ export const HOST_IMPORT_SCHEMA = obj({
   fields: obj(Object.fromEntries(SCALAR_FIELDS.map((key) => [key, str]))),
   contacts: arr(obj({ name: str, phone: str })),
   offers: arr(obj({ name: str, price: str, categoryId: str })),
-  events: arr(obj({ name: str, date: str, time: str })),
+  events: arr(obj({ name: str, date: str, time: str, description: str })),
   recommendations: arr(obj({ categoryKey: str, name: str })),
   entryTexts: arr(obj({ itemId: str, body: str })),
   newEntries: arr(obj({ ref: str, categoryId: str, title: str, body: str })),
@@ -97,7 +97,7 @@ export function buildHostImportPrompt(
     fields: Object.fromEntries(SCALAR_FIELDS.map((key) => [key, d[key] ? "(izpolnjeno)" : ""])),
     contacts: d.contacts.map((row) => row.name),
     offers: d.offers.map((row) => row.name),
-    events: d.events.map((row) => row.name),
+    events: d.events.map((row) => ({ eventId: row.id, name: row.name, date: row.date, description: (row.description ?? "").slice(0, 600) })),
     recommendations: d.recommendations.map((row) => `${row.categoryId}: ${row.name}`),
     stayCategories: context.contentSections.filter((s) => s.key === "stay")
       .flatMap((s) => s.categories.map((c) => ({ categoryId: c.id, key: c.key, label: c.label }))),
@@ -117,8 +117,8 @@ export function buildHostImportPrompt(
     "You sort a tourist accommodation host's raw material into the Smart360 onboarding form.",
     "Write all values in the language of the material (normally Slovenian). Never invent facts, prices, phones, times, or places that are not in the material.",
     "fields: fill a value only if the material states it; otherwise return an empty string. Times are HH:MM (24h). website must be a full https:// URL. houseRulesParking holds house rules and parking instructions as plain text paragraphs separated by blank lines.",
-    "contacts: people/phone numbers for guests. offers: things the host sells or rents, with price text exactly as written, categoryId from offerCategories (use the best match; empty string if none fits).",
-    "events: dated events; date YYYY-MM-DD, time HH:MM or empty.",
+    "contacts: people/phone numbers guests should call about the accommodation itself (event contacts belong in that event's description). offers: things the host sells or rents, with price text exactly as written, categoryId from offerCategories (use the best match; empty string if none fits).",
+    "events: everything happening on dates (markets, concerts, fairs, exhibitions, New Year's Eve...). One event per distinct happening; date YYYY-MM-DD = its first (or next) date, time HH:MM = its start or empty. description: plain-text guest details taken from the material: all further dates and opening times, date ranges (e.g. 'Na ogled od 11. 12. 2026 do 5. 1. 2027'), end time (also after midnight), performers, location, price, and contact people/phones for that event. Extra dates, intervals or contacts of an event that is already in the current form state go into a new events row with exactly the same name and date as the existing one; its description is added to the existing details, so include only details that are not already in that event's description. Never put event information into unplaced.",
     "recommendations: places nearby the host recommends (restaurants, beaches, trips, shops...), categoryKey from recommendationCategories, name only.",
     "entryTexts: text for an EXISTING stay entry (itemId from stayEntries) that has hasText=false and whose topic matches the material. Plain text, paragraphs separated by blank lines.",
     "newEntries: house information that matches a stayCategory but no existing entry; ref is a short unique id you choose (e.g. n1), categoryId from stayCategories.",
@@ -161,6 +161,19 @@ function escapeHtml(value: string): string {
 export function paragraphsToHtml(text: string): string {
   return text.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean)
     .map((part) => `<p>${escapeHtml(part).replace(/\n/g, "<br>")}</p>`).join("");
+}
+
+/** Guide rich text → plain paragraphs (the inverse of paragraphsToHtml). */
+export function htmlToParagraphs(html: string | null | undefined): string {
+  if (!html) return "";
+  return html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|h[1-6])>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, "\"").replace(/&#39;/g, "'").replace(/&amp;/g, "&")
+    .split(/\n\s*\n/).map((part) => part.split("\n").map((line) => line.trim()).join("\n").trim())
+    .filter(Boolean).join("\n\n");
 }
 
 function validScalar(key: ScalarField, value: string): boolean {
@@ -238,22 +251,47 @@ export function planHostImport(
   }
   if (offers.length) patch.offers = offers;
 
-  const eventNames = new Set(d.events.map((row) => `${norm(row.name)}|${row.date}`));
-  const events = [];
+  // Fill-only: new events are appended; an existing event only gains
+  // details (description) when it has none yet.
+  const events = d.events.map((row) => ({ ...row }));
+  const eventIndex = new Map(events.map((row, index) => [`${norm(row.name)}|${row.date}`, index]));
+  let eventsChanged = false;
   for (const row of out.events ?? []) {
     const name = row.name.trim();
     if (!name) continue;
     const date = DATE_RE.test(row.date) ? row.date : "";
     const time = TIME_RE.test(row.time) ? row.time : "";
-    if (eventNames.has(`${norm(name)}|${date}`)) {
-      skipped.push({ what: `Dogodek ${name}`, reason: "Dogodek že obstaja." });
+    const description = (row.description ?? "").trim().slice(0, 4000);
+    const key = `${norm(name)}|${date}`;
+    const existingIndex = eventIndex.get(key) ??
+      // Same name without a usable date still refers to that event.
+      (!date ? events.findIndex((event) => norm(event.name) === norm(name)) : -1);
+    if (existingIndex !== undefined && existingIndex >= 0) {
+      const existing = events[existingIndex]!;
+      if (!description) {
+        skipped.push({ what: `Dogodek ${name}`, reason: "Dogodek že obstaja." });
+      } else if (existing.description?.trim()) {
+        if (existing.description.includes(description)) continue;
+        existing.description = `${existing.description.trim()}\n\n${description}`.slice(0, 4000);
+        eventsChanged = true;
+        placed.push({ what: description.length > 80 ? `${description.slice(0, 80)}…` : description, where: `Dogodki → »${existing.name}« (dodano k podrobnostim)` });
+      } else {
+        existing.description = description;
+        eventsChanged = true;
+        placed.push({ what: description.length > 80 ? `${description.slice(0, 80)}…` : description, where: `Dogodki → »${existing.name}« (podrobnosti)` });
+      }
       continue;
     }
-    eventNames.add(`${norm(name)}|${date}`);
-    events.push({ id: randomUUID(), name, date, time });
-    placed.push({ what: [name, date, time].filter(Boolean).join(" · "), where: "Dogodki" });
+    eventIndex.set(key, events.length);
+    events.push({ id: randomUUID(), name, date, time, ...(description ? { description } : {}) });
+    eventsChanged = true;
+    placed.push({
+      what: [name, date, time].filter(Boolean).join(" · "),
+      // Submission requires a date and start time for every named event.
+      where: date && time ? "Dogodki" : `Dogodki — dopolnite ${!date ? "datum" : "uro"} pred oddajo`,
+    });
   }
-  if (events.length) patch.events = events;
+  if (eventsChanged) patch.events = events;
 
   const recCategories = new Map(context.recommendationCategories.map((c) => [c.key, c.label]));
   const recKeys = new Set(d.recommendations.map((row) => `${row.categoryId}|${norm(row.name)}`));

@@ -1288,6 +1288,7 @@ router.get(
           name: event.name,
           date: event.eventDate,
           time: event.eventTime,
+          description: "description" in event ? event.description : "",
           status: event.status,
         })),
         photos: photos.map((photo) =>

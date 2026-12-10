@@ -16,4 +16,9 @@ export interface HostOnboardingEvent {
   name: string;
   date: string;
   time: string;
+  /**
+     * Plain-text event details (more dates
+     * @maxLength 4000
+     */
+  description?: string;
 }
