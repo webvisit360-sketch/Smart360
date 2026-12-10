@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Router, type IRouter, type Request, type Response } from "express";
 import sharp from "sharp";
+import multer from "multer";
 import {
   AllocateHostOnboardingPhotoUploadBody,
   AutosaveHostOnboardingBody,
@@ -28,6 +29,7 @@ import {
   hostCustomCategoriesAreSubmittable,
   openHostOnboarding,
   ownerHostOnboarding,
+  roundHost,
   processHostRecommendationIntents,
   recommendationProcessingStatus,
   saveHostOnboarding,
@@ -61,6 +63,15 @@ import {
   type PackageData,
 } from "../lib/hostOnboardingPackage";
 import { transferHostOnboarding } from "../lib/hostOnboardingTransfer";
+import {
+  HOST_IMPORT_MAX_IMAGES,
+  HOST_IMPORT_MAX_TEXT_CHARS,
+  HOST_IMPORT_MODEL,
+  HOST_IMPORT_SCHEMA,
+  buildHostImportPrompt,
+  hostImportModel,
+  planHostImport,
+} from "../lib/hostOnboardingImport";
 
 const router: IRouter = Router();
 const storage = new ObjectStorageService();
@@ -144,7 +155,7 @@ function formPaths(suffix: string): string[] {
   return [`/admin/host/onboarding${suffix}`, `${OPERATOR_FORM_BASE}${suffix}`];
 }
 
-type FormActor = { tenantId: string; hostUserId: string; operator: boolean };
+type FormActor = { tenantId: string; hostUserId: string | null; operator: boolean };
 
 /** Base for private staged-photo URLs as seen by the current form actor. */
 function formApiBase(actor: FormActor): string {
@@ -165,11 +176,9 @@ async function hostActor(req: Request, res: Response): Promise<FormActor | null>
       .from(hostMembershipsTable)
       .where(eq(hostMembershipsTable.tenantId, operatorTenant))
       .limit(1);
-    if (!membership) {
-      fail(res, 404, "Namestitev še nima gostiteljskega računa.");
-      return null;
-    }
-    return { tenantId: operatorTenant, hostUserId: membership.hostUserId, operator: true };
+    // Without a host account the operator works on the tenant's unattached
+    // rounds; an unknown tenant simply has no form (404 from the handlers).
+    return { tenantId: operatorTenant, hostUserId: membership?.hostUserId ?? null, operator: true };
   }
   if (req.actor?.kind !== "host" || operatorTenant !== undefined) {
     req.log.warn(
@@ -989,7 +998,7 @@ router.post(formPaths("/photos/upload-url"), async (req, res): Promise<void> => 
       .from(hostOnboardingRoundsTable)
       .where(and(
         eq(hostOnboardingRoundsTable.tenantId, actor.tenantId),
-        eq(hostOnboardingRoundsTable.hostUserId, actor.hostUserId),
+        roundHost(actor.hostUserId),
         eq(hostOnboardingRoundsTable.status, "draft"),
       ))
       .limit(1)
@@ -1353,6 +1362,60 @@ function packageFail(res: Response, outcome: { status: number; message: string }
 
 type GpxRoute = NonNullable<HostOnboardingCanonicalItem["gpxRoute"]>;
 
+type StageMediaOutcome =
+  | { ok: true; media: unknown }
+  | { ok: false; status: number; message: string; cause?: unknown };
+
+/**
+ * Stores one entry photo/video and references it from the package only (no
+ * media row, no guide change). Shared by the form upload and the import.
+ */
+async function stageEntryMedia(
+  actor: FormActor,
+  itemId: string,
+  file: Express.Multer.File,
+  isPanorama: boolean,
+  onRelease: (release: () => void) => void,
+): Promise<StageMediaOutcome> {
+  const current = await currentHostOnboarding(actor.tenantId, actor.hostUserId);
+  const item = current?.round.draftData.canonicalItems?.find((row) => row.id === itemId);
+  if (!current || current.round.status !== "draft" || !item) {
+    return { ok: false, status: 404, message: "Vnos ne obstaja v obrazcu." };
+  }
+  const [tenant] = await db.select({ slug: tenantsTable.slug, quotaBytes: tenantsTable.mediaQuotaBytes })
+    .from(tenantsTable).where(eq(tenantsTable.id, actor.tenantId)).limit(1);
+  if (!tenant) return { ok: false, status: 404, message: "Namestitev ne obstaja." };
+  const admission = await admitTenantUpload(actor.tenantId, tenant.quotaBytes, file.size);
+  if (!admission.ok) {
+    return { ok: false, status: 400, message: "Prostor za medije te namestitve je poln. Novo nalaganje ni mogoče." };
+  }
+  onRelease(admission.release);
+  const siblings = (current.round.draftData.media ?? []).filter((row) => row.itemId === itemId).length;
+  const stored = await storeItemMediaFile(
+    tenant.slug,
+    mediaBaseName(tenant.slug, item.title || null, siblings + 1),
+    file,
+    isPanorama,
+  );
+  if (!stored.ok) return { ok: false, status: stored.status, message: stored.error, cause: stored.cause };
+  const outcome = await mutateHostPackage(actor.tenantId, actor.hostUserId, (pkg) => {
+    if (!packageItem(pkg, itemId)) return { ok: false, status: 404, message: "Vnos ne obstaja v obrazcu." };
+    const { data, media } = withStagedMedia(pkg, {
+      itemId,
+      kind: stored.video ? "video" : "image",
+      isPanorama: !stored.video && isPanorama,
+      url: stored.url,
+      posterUrl: stored.posterUrl,
+      durationSec: stored.durationSec,
+      width: stored.width,
+      height: stored.height,
+    });
+    return { ok: true, data, result: media };
+  });
+  if (!outcome.ok) return outcome;
+  return { ok: true, media: outcome.result };
+}
+
 router.post(
   formPaths("/items/:itemId/media/upload"),
   itemMediaUploadMiddleware,
@@ -1364,56 +1427,16 @@ router.post(
       mediaFail(res, 400, "Izberite datoteko.");
       return;
     }
-    const current = await currentHostOnboarding(actor.tenantId, actor.hostUserId);
-    const item = current?.round.draftData.canonicalItems?.find((row) => row.id === itemId);
-    if (!current || current.round.status !== "draft" || !item) {
-      mediaFail(res, 404, "Vnos ne obstaja v obrazcu.");
-      return;
-    }
-    const [tenant] = await db.select({ slug: tenantsTable.slug, quotaBytes: tenantsTable.mediaQuotaBytes })
-      .from(tenantsTable).where(eq(tenantsTable.id, actor.tenantId)).limit(1);
-    if (!tenant) {
-      mediaFail(res, 404, "Namestitev ne obstaja.");
-      return;
-    }
-    const admission = await admitTenantUpload(actor.tenantId, tenant.quotaBytes, req.file.size);
-    if (!admission.ok) {
-      mediaFail(res, 400, "Prostor za medije te namestitve je poln. Novo nalaganje ni mogoče.");
-      return;
-    }
-    res.once("finish", admission.release);
-    const siblings = (current.round.draftData.media ?? []).filter((row) => row.itemId === itemId).length;
-    const isPanorama = req.body?.isPanorama === "true";
-    const stored = await storeItemMediaFile(
-      tenant.slug,
-      mediaBaseName(tenant.slug, item.title || null, siblings + 1),
-      req.file,
-      isPanorama,
+    const staged = await stageEntryMedia(
+      actor, itemId, req.file, req.body?.isPanorama === "true",
+      (release) => res.once("finish", release),
     );
-    if (!stored.ok) {
-      if (stored.status >= 500) req.log.error({ err: stored.cause }, "host package media upload failed");
-      mediaFail(res, stored.status, stored.error);
+    if (!staged.ok) {
+      if (staged.status >= 500) req.log.error({ err: staged.cause }, "host package media upload failed");
+      mediaFail(res, staged.status, staged.message);
       return;
     }
-    const outcome = await mutateHostPackage(actor.tenantId, actor.hostUserId, (pkg) => {
-      if (!packageItem(pkg, itemId)) return { ok: false, status: 404, message: "Vnos ne obstaja v obrazcu." };
-      const { data, media } = withStagedMedia(pkg, {
-        itemId,
-        kind: stored.video ? "video" : "image",
-        isPanorama: !stored.video && isPanorama,
-        url: stored.url,
-        posterUrl: stored.posterUrl,
-        durationSec: stored.durationSec,
-        width: stored.width,
-        height: stored.height,
-      });
-      return { ok: true, data, result: media };
-    });
-    if (!outcome.ok) {
-      packageFail(res, outcome);
-      return;
-    }
-    res.status(201).json(outcome.result);
+    res.status(201).json(staged.media);
   },
 );
 
@@ -1617,6 +1640,174 @@ router.post(
       return;
     }
     res.json(result);
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Operator material import: texts and named images are sorted by the model
+// into the package (fill-only, never the guide). Owner-only path.
+// ---------------------------------------------------------------------------
+const importUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 30 * 1024 * 1024, files: HOST_IMPORT_MAX_IMAGES + 10 },
+}).fields([{ name: "texts", maxCount: 10 }, { name: "images", maxCount: HOST_IMPORT_MAX_IMAGES }]);
+
+function decodedFilename(originalname: string): string {
+  const decoded = Buffer.from(originalname, "latin1").toString("utf8");
+  const name = decoded.includes("\ufffd") || Buffer.from(decoded, "utf8").toString("latin1") !== originalname
+    ? originalname : decoded;
+  return name.replace(/[\/\\\x00-\x1f\x7f]/g, "_").slice(0, 200);
+}
+
+const TEXT_FILE_RE = /\.(txt|md|markdown|csv|text)$/i;
+
+router.post(
+  `${OPERATOR_FORM_BASE}/import`,
+  (req, res, next) => {
+    importUpload(req, res, (error: unknown) => {
+      if (error) {
+        mediaFail(res, 400, "Datotek ni bilo mogoče prebrati (največ 40 slik in 10 besedilnih datotek, do 30 MB na datoteko).");
+        return;
+      }
+      next();
+    });
+  },
+  async (req, res): Promise<void> => {
+    const actor = await hostActor(req, res);
+    if (!actor) return;
+    if (!actor.operator) {
+      fail(res, 404, "Not found");
+      return;
+    }
+    const files = (req.files ?? {}) as Record<string, Express.Multer.File[] | undefined>;
+    const skippedFiles: Array<{ what: string; reason: string }> = [];
+    const parts: string[] = [];
+    const pasted = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+    if (pasted) parts.push(pasted);
+    for (const file of files["texts"] ?? []) {
+      const name = decodedFilename(file.originalname);
+      if (!TEXT_FILE_RE.test(name) && !file.mimetype.startsWith("text/")) {
+        skippedFiles.push({ what: name, reason: "Podprte so samo besedilne datoteke (.txt, .md, .csv)." });
+        continue;
+      }
+      parts.push(`--- ${name} ---\n${file.buffer.toString("utf8").trim()}`);
+    }
+    const images: Array<{ name: string; file: Express.Multer.File }> = [];
+    const seen = new Set<string>();
+    for (const file of files["images"] ?? []) {
+      const name = decodedFilename(file.originalname);
+      if (!file.mimetype.startsWith("image/")) {
+        skippedFiles.push({ what: name, reason: "Datoteka ni slika." });
+        continue;
+      }
+      if (seen.has(name)) {
+        skippedFiles.push({ what: name, reason: "Slika z enakim imenom je bila naložena dvakrat." });
+        continue;
+      }
+      seen.add(name);
+      images.push({ name, file });
+    }
+    const material = parts.join("\n\n");
+    if (!material && !images.length) {
+      fail(res, 400, "Dodajte besedilo ali slike.");
+      return;
+    }
+    if (material.length > HOST_IMPORT_MAX_TEXT_CHARS) {
+      fail(res, 400, "Besedilo je predolgo (največ 60.000 znakov na uvoz). Razdelite ga na več uvozov.");
+      return;
+    }
+    const current = await currentHostOnboarding(actor.tenantId, actor.hostUserId);
+    if (!current) {
+      fail(res, 404, "Obrazec za to namestitev še ni odprt.");
+      return;
+    }
+    if (current.round.status !== "draft") {
+      fail(res, 409, "Oddanega obrazca ni več mogoče spreminjati.");
+      return;
+    }
+    const context = {
+      data: current.round.draftData,
+      contentSections: current.contentSections,
+      recommendationCategories: current.categories,
+    };
+    const imageNames = images.map((row) => row.name);
+    const prompt = buildHostImportPrompt(context, material || "(samo slike)", imageNames);
+    let modelResult;
+    try {
+      modelResult = await hostImportModel({ ...prompt, schema: HOST_IMPORT_SCHEMA });
+    } catch (error) {
+      req.log.error({ err: error, tenantId: actor.tenantId }, "host onboarding import model failed");
+      fail(res, 502, "Razvrščanje gradiva trenutno ni uspelo. Poskusite znova.");
+      return;
+    }
+    if (!modelResult.content) {
+      fail(res, 502, "Razvrščanje gradiva ni vrnilo rezultata. Poskusite znova.");
+      return;
+    }
+    const plan = planHostImport(context, modelResult.content, imageNames);
+    if (Object.keys(plan.patch).length) {
+      const merged = ConfirmHostOnboardingSubmissionBody.safeParse({
+        round: current.round.round,
+        revision: current.round.revision,
+        data: { ...current.round.draftData, ...plan.patch },
+      });
+      if (!merged.success || !merged.data.data || !dataFormatsAreValid(merged.data.data)) {
+        req.log.warn({ tenantId: actor.tenantId, outcome: "rejected" }, "host onboarding import patch invalid");
+        fail(res, 422, "Razvrščenih podatkov ni bilo mogoče shraniti v obrazec.");
+        return;
+      }
+      const saved = await saveHostOnboarding(
+        actor.tenantId, actor.hostUserId, current.round.revision, plan.patch, current.canonicalRevision,
+      );
+      if (!saved.ok) {
+        fail(res, 409, saved.kind === "stale"
+          ? "Obrazec je bil medtem spremenjen. Osvežite in poskusite znova."
+          : "Razvrščenih podatkov ni bilo mogoče shraniti v obrazec.");
+        return;
+      }
+    }
+    const after = await currentHostOnboarding(actor.tenantId, actor.hostUserId);
+    const created = new Set(current.round.draftData.canonicalItems?.map((row) => row.id) ?? []);
+    const titleToId = new Map((after?.round.draftData.canonicalItems ?? [])
+      .filter((row) => !created.has(row.id)).map((row) => [row.title, row.id]));
+    const releases: Array<() => void> = [];
+    res.once("finish", () => releases.forEach((release) => release()));
+    const placedImages: Array<{ filename: string; where: string }> = [];
+    const imageFailures: Array<{ what: string; reason: string }> = [];
+    const byName = new Map(images.map((row) => [row.name, row.file]));
+    for (const target of plan.images) {
+      const itemId = target.itemId ?? (target.newTitle ? titleToId.get(target.newTitle) : undefined);
+      const file = byName.get(target.filename);
+      if (!itemId || !file) {
+        imageFailures.push({ what: target.filename, reason: "Ciljni vnos ni bil najden po shranjevanju." });
+        continue;
+      }
+      const staged = await stageEntryMedia(actor, itemId, file, false, (release) => releases.push(release));
+      if (staged.ok) placedImages.push({ filename: target.filename, where: target.where });
+      else {
+        if (staged.status >= 500) req.log.error({ err: staged.cause }, "host onboarding import media failed");
+        imageFailures.push({ what: target.filename, reason: staged.message });
+      }
+    }
+    req.log.info({
+      tenantId: actor.tenantId, operation: "host_onboarding_import",
+      placed: plan.placed.length, skipped: plan.skipped.length,
+      images: placedImages.length, unassignedImages: plan.unassignedImages.length,
+      inputTokens: modelResult.inputTokens, outputTokens: modelResult.outputTokens,
+      costUsd: modelResult.costUsd,
+    }, "Host onboarding import completed");
+    res.json({
+      placed: plan.placed,
+      skipped: [...skippedFiles, ...plan.skipped],
+      images: placedImages,
+      unassignedImages: [...plan.unassignedImages, ...imageFailures],
+      cost: {
+        model: HOST_IMPORT_MODEL,
+        inputTokens: modelResult.inputTokens,
+        outputTokens: modelResult.outputTokens,
+        usd: modelResult.costUsd,
+      },
+    });
   },
 );
 

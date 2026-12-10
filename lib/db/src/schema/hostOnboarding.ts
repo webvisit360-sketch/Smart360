@@ -164,8 +164,9 @@ export const hostOnboardingRoundsTable = pgTable(
     tenantId: uuid("tenant_id")
       .notNull()
       .references(() => tenantsTable.id, { onDelete: "cascade" }),
+    // Null while the operator prepares the form before a host account exists
+    // (owner-approved, Dec 2026); account creation attaches the rounds.
     hostUserId: uuid("host_user_id")
-      .notNull()
       .references(() => hostUsersTable.id, { onDelete: "cascade" }),
     round: integer("round").notNull(),
     status: text("status").notNull().default("draft"),

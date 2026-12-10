@@ -207,6 +207,17 @@ export function normalizeHostOnboardingData(
   };
 }
 
+/**
+ * Rounds belong to the tenant's host account, or to no account yet when the
+ * operator opened the form before any host account existed (owner decision,
+ * Dec 2026). Account creation later attaches those rounds to the new host.
+ */
+export function roundHost(hostUserId: string | null) {
+  return hostUserId === null
+    ? isNull(hostOnboardingRoundsTable.hostUserId)
+    : eq(hostOnboardingRoundsTable.hostUserId, hostUserId);
+}
+
 export function hostCustomCategoriesAreSubmittable(data: HostOnboardingData): boolean {
   return data.customCategories.every((category) =>
     category.name.trim() || !category.entries.some((entry) => entry.name.trim())
@@ -216,7 +227,7 @@ export function hostCustomCategoriesAreSubmittable(data: HostOnboardingData): bo
 export async function createHostOnboardingDraft(
   tx: Transaction,
   tenantId: string,
-  hostUserId: string,
+  hostUserId: string | null,
 ): Promise<typeof hostOnboardingRoundsTable.$inferSelect> {
   const [existing] = await tx
     .select()
@@ -255,18 +266,18 @@ export async function createHostOnboardingDraft(
 export async function initializeWelcomeOnboardingDraft(
   tx: Transaction,
   tenantId: string,
-  hostUserId: string,
+  hostUserId: string | null,
 ): Promise<void> {
   await createHostOnboardingDraft(tx, tenantId, hostUserId);
 }
 
-export async function onboardingRequired(tenantId: string, hostUserId: string): Promise<boolean> {
+export async function onboardingRequired(tenantId: string, hostUserId: string | null): Promise<boolean> {
   const [draft] = await db
     .select({ id: hostOnboardingRoundsTable.id })
     .from(hostOnboardingRoundsTable)
     .where(and(
       eq(hostOnboardingRoundsTable.tenantId, tenantId),
-      eq(hostOnboardingRoundsTable.hostUserId, hostUserId),
+      roundHost(hostUserId),
       eq(hostOnboardingRoundsTable.status, "draft"),
     ))
     .limit(1);
@@ -303,14 +314,14 @@ async function ensureDraftPackage(tx: Transaction, round: RoundRow): Promise<{
   return { round: updated!, pkg };
 }
 
-export async function currentHostOnboarding(tenantId: string, hostUserId: string) {
+export async function currentHostOnboarding(tenantId: string, hostUserId: string | null) {
   return db.transaction(async (tx) => {
     const [locked] = await tx
       .select()
       .from(hostOnboardingRoundsTable)
       .where(and(
         eq(hostOnboardingRoundsTable.tenantId, tenantId),
-        eq(hostOnboardingRoundsTable.hostUserId, hostUserId),
+        roundHost(hostUserId),
       ))
       .orderBy(desc(hostOnboardingRoundsTable.round))
       .limit(1)
@@ -350,7 +361,7 @@ export async function currentHostOnboarding(tenantId: string, hostUserId: string
 
 export async function saveHostOnboarding(
   tenantId: string,
-  hostUserId: string,
+  hostUserId: string | null,
   revision: number,
   patch: Partial<HostOnboardingData>,
   expectedCanonicalRevision?: string,
@@ -361,7 +372,7 @@ export async function saveHostOnboarding(
       .from(hostOnboardingRoundsTable)
       .where(and(
         eq(hostOnboardingRoundsTable.tenantId, tenantId),
-        eq(hostOnboardingRoundsTable.hostUserId, hostUserId),
+        roundHost(hostUserId),
       ))
       .orderBy(desc(hostOnboardingRoundsTable.round))
       .limit(1)
@@ -433,13 +444,13 @@ export type PackageMutation =
  */
 export async function mutateHostPackage(
   tenantId: string,
-  hostUserId: string,
+  hostUserId: string | null,
   mutate: (pkg: PackageData, tx: Transaction) => Promise<PackageMutation> | PackageMutation,
 ): Promise<PackageMutation> {
   return db.transaction(async (tx) => {
     const [locked] = await tx.select().from(hostOnboardingRoundsTable).where(and(
       eq(hostOnboardingRoundsTable.tenantId, tenantId),
-      eq(hostOnboardingRoundsTable.hostUserId, hostUserId),
+      roundHost(hostUserId),
     )).orderBy(desc(hostOnboardingRoundsTable.round)).limit(1).for("update");
     if (!locked) return { ok: false, status: 404, message: "Obrazec za to namestitev še ni odprt." };
     if (locked.status !== "draft") {
@@ -469,7 +480,7 @@ export type CreateHostOnboardingCategoryResult =
  */
 export async function createHostOnboardingCategory(
   tenantId: string,
-  hostUserId: string,
+  hostUserId: string | null,
   input: {
     sourceId: string;
     sectionKey: "stay" | "offer";
@@ -481,7 +492,7 @@ export async function createHostOnboardingCategory(
   return db.transaction(async (tx) => {
     const [locked] = await tx.select().from(hostOnboardingRoundsTable).where(and(
       eq(hostOnboardingRoundsTable.tenantId, tenantId),
-      eq(hostOnboardingRoundsTable.hostUserId, hostUserId),
+      roundHost(hostUserId),
     )).orderBy(desc(hostOnboardingRoundsTable.round)).limit(1).for("update");
     if (!locked) return { ok: false, kind: "missing" };
     if (locked.status !== "draft") return { ok: false, kind: "submitted" };
@@ -1010,7 +1021,7 @@ export type SubmitResult =
  */
 export async function submittedHostOnboardingReplay(
   tenantId: string,
-  hostUserId: string,
+  hostUserId: string | null,
   roundNumber: number,
 ): Promise<{ id: string; round: number } | null> {
   const [round] = await db
@@ -1021,7 +1032,7 @@ export async function submittedHostOnboardingReplay(
     .from(hostOnboardingRoundsTable)
     .where(and(
       eq(hostOnboardingRoundsTable.tenantId, tenantId),
-      eq(hostOnboardingRoundsTable.hostUserId, hostUserId),
+      roundHost(hostUserId),
       eq(hostOnboardingRoundsTable.round, roundNumber),
       eq(hostOnboardingRoundsTable.status, "submitted"),
     ))
@@ -1031,7 +1042,7 @@ export async function submittedHostOnboardingReplay(
 
 export async function submitHostOnboarding(
   tenantId: string,
-  hostUserId: string,
+  hostUserId: string | null,
   roundNumber: number,
   revision: number,
   data: HostOnboardingData,
@@ -1044,7 +1055,7 @@ export async function submitHostOnboarding(
       .from(hostOnboardingRoundsTable)
       .where(and(
         eq(hostOnboardingRoundsTable.tenantId, tenantId),
-        eq(hostOnboardingRoundsTable.hostUserId, hostUserId),
+        roundHost(hostUserId),
         eq(hostOnboardingRoundsTable.round, roundNumber),
       ))
       .limit(1)
@@ -1196,7 +1207,6 @@ export async function openHostOnboarding(tenantId: string, reopen: boolean) {
       .where(eq(hostMembershipsTable.tenantId, tenantId))
       .limit(1)
       .for("update");
-    if (!membership) return null;
     const [latest] = await tx
       .select()
       .from(hostOnboardingRoundsTable)
@@ -1205,7 +1215,7 @@ export async function openHostOnboarding(tenantId: string, reopen: boolean) {
       .limit(1)
       .for("update");
     if (latest && (!reopen || latest.status === "draft")) return latest;
-    const created = await createHostOnboardingDraft(tx, tenantId, membership.hostUserId);
+    const created = await createHostOnboardingDraft(tx, tenantId, membership?.hostUserId ?? null);
     const previous = latest ? normalizeHostOnboardingData(latest.draftData) : null;
     if (latest && isPackage(previous)) {
       const [transfer] = await tx.select({ id: hostOnboardingTransfersTable.id })

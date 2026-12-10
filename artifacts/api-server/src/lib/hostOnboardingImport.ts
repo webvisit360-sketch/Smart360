@@ -1,0 +1,395 @@
+import { randomUUID } from "node:crypto";
+import type {
+  HostOnboardingCanonicalItem,
+  HostOnboardingData,
+} from "@workspace/db";
+import { calculateCreatorC1Cost } from "./creatorC1";
+
+/**
+ * Operator material import into a host's review package.
+ *
+ * The model only proposes placements; this module decides what is written.
+ * Rules: an import never overwrites a filled field, never deletes, never
+ * touches the guide (the patch goes through the normal package save), and
+ * every proposal that is not applied is reported with a reason.
+ */
+
+export const HOST_IMPORT_MODEL = "gpt-5.6-terra";
+export const HOST_IMPORT_MAX_TEXT_CHARS = 60_000;
+export const HOST_IMPORT_MAX_IMAGES = 40;
+
+export type HostImportModelOutput = {
+  fields: Record<ScalarField, string>;
+  contacts: Array<{ name: string; phone: string }>;
+  offers: Array<{ name: string; price: string; categoryId: string }>;
+  events: Array<{ name: string; date: string; time: string }>;
+  recommendations: Array<{ categoryKey: string; name: string }>;
+  entryTexts: Array<{ itemId: string; body: string }>;
+  newEntries: Array<{ ref: string; categoryId: string; title: string; body: string }>;
+  images: Array<{ filename: string; target: string; reason: string }>;
+  unplaced: Array<{ excerpt: string; reason: string }>;
+};
+
+export type HostImportModel = (input: { system: string; user: string; schema: object }) => Promise<{
+  content: HostImportModelOutput | null;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number | null;
+}>;
+
+const SCALAR_FIELDS = [
+  "accommodationName", "address", "guestPhone", "guestEmail", "website",
+  "checkInFrom", "checkOutUntil", "wifiName", "wifiPassword", "houseRulesParking",
+] as const;
+type ScalarField = typeof SCALAR_FIELDS[number];
+
+export const SCALAR_LABELS: Record<ScalarField, string> = {
+  accommodationName: "Ime nastanitve",
+  address: "Naslov",
+  guestPhone: "Telefon za goste",
+  guestEmail: "E-pošta za goste",
+  website: "Spletna stran",
+  checkInFrom: "Prijava od",
+  checkOutUntil: "Odjava do",
+  wifiName: "Ime Wi-Fi omrežja",
+  wifiPassword: "Geslo Wi-Fi",
+  houseRulesParking: "Hišni red in parkiranje",
+};
+
+const str = { type: "string" } as const;
+const obj = (properties: Record<string, unknown>) => ({
+  type: "object", additionalProperties: false, properties, required: Object.keys(properties),
+});
+const arr = (items: object) => ({ type: "array", items });
+
+export const HOST_IMPORT_SCHEMA = obj({
+  fields: obj(Object.fromEntries(SCALAR_FIELDS.map((key) => [key, str]))),
+  contacts: arr(obj({ name: str, phone: str })),
+  offers: arr(obj({ name: str, price: str, categoryId: str })),
+  events: arr(obj({ name: str, date: str, time: str })),
+  recommendations: arr(obj({ categoryKey: str, name: str })),
+  entryTexts: arr(obj({ itemId: str, body: str })),
+  newEntries: arr(obj({ ref: str, categoryId: str, title: str, body: str })),
+  images: arr(obj({ filename: str, target: str, reason: str })),
+  unplaced: arr(obj({ excerpt: str, reason: str })),
+});
+
+type Category = { id: string; key: string; label: string };
+type Section = { key: "stay" | "offer"; categories: Category[] };
+
+export type HostImportContext = {
+  data: HostOnboardingData;
+  contentSections: Section[];
+  recommendationCategories: Array<{ key: string; label: string }>;
+};
+
+const plain = (html: string) =>
+  html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+
+export function buildHostImportPrompt(
+  context: HostImportContext,
+  material: string,
+  imageNames: string[],
+): { system: string; user: string } {
+  const d = context.data;
+  const stayItems = (d.canonicalItems ?? []).filter((row) => row.sectionKey === "stay");
+  const state = {
+    fields: Object.fromEntries(SCALAR_FIELDS.map((key) => [key, d[key] ? "(izpolnjeno)" : ""])),
+    contacts: d.contacts.map((row) => row.name),
+    offers: d.offers.map((row) => row.name),
+    events: d.events.map((row) => row.name),
+    recommendations: d.recommendations.map((row) => `${row.categoryId}: ${row.name}`),
+    stayCategories: context.contentSections.filter((s) => s.key === "stay")
+      .flatMap((s) => s.categories.map((c) => ({ categoryId: c.id, key: c.key, label: c.label }))),
+    offerCategories: context.contentSections.filter((s) => s.key === "offer")
+      .flatMap((s) => s.categories.map((c) => ({ categoryId: c.id, label: c.label }))),
+    recommendationCategories: context.recommendationCategories,
+    stayEntries: stayItems.map((row) => ({
+      itemId: row.id,
+      categoryKey: row.categoryKey,
+      title: row.title,
+      hasText: Boolean(plain(row.body)),
+    })),
+    offerEntries: (d.canonicalItems ?? []).filter((row) => row.sectionKey === "offer")
+      .map((row) => ({ itemId: row.id, title: row.title })),
+  };
+  const system = [
+    "You sort a tourist accommodation host's raw material into the Smart360 onboarding form.",
+    "Write all values in the language of the material (normally Slovenian). Never invent facts, prices, phones, times, or places that are not in the material.",
+    "fields: fill a value only if the material states it; otherwise return an empty string. Times are HH:MM (24h). website must be a full https:// URL. houseRulesParking holds house rules and parking instructions as plain text paragraphs separated by blank lines.",
+    "contacts: people/phone numbers for guests. offers: things the host sells or rents, with price text exactly as written, categoryId from offerCategories (use the best match; empty string if none fits).",
+    "events: dated events; date YYYY-MM-DD, time HH:MM or empty.",
+    "recommendations: places nearby the host recommends (restaurants, beaches, trips, shops...), categoryKey from recommendationCategories, name only.",
+    "entryTexts: text for an EXISTING stay entry (itemId from stayEntries) that has hasText=false and whose topic matches the material. Plain text, paragraphs separated by blank lines.",
+    "newEntries: house information that matches a stayCategory but no existing entry; ref is a short unique id you choose (e.g. n1), categoryId from stayCategories.",
+    "images: for EVERY image filename, choose target: an itemId from stayEntries/offerEntries, a ref from newEntries, or an empty string when nothing fits. Match by the filename (it names the place or topic). reason: one short Slovenian sentence.",
+    "unplaced: any material you could not place, with a short Slovenian reason.",
+    "Place each piece of information exactly once: if it matches an existing stay entry (e.g. parking), put it in entryTexts or newEntries, not also in houseRulesParking.",
+    "Recommendation and offer names are proper names as a guest would see them (e.g. \"Restavracija Bujol\", \"Simonov zaliv\"), capitalised, without filler words.",
+    "Do not repeat items already present in the current form state.",
+  ].join("\n");
+  const user = [
+    `<current_form_state>\n${JSON.stringify(state)}\n</current_form_state>`,
+    `<image_filenames>\n${JSON.stringify(imageNames)}\n</image_filenames>`,
+    `<material>\n${material}\n</material>`,
+  ].join("\n");
+  return { system, user };
+}
+
+export type HostImportReportLine = { what: string; where: string };
+export type HostImportSkip = { what: string; reason: string };
+
+export type HostImportPlan = {
+  patch: Partial<HostOnboardingData>;
+  placed: HostImportReportLine[];
+  skipped: HostImportSkip[];
+  /** filename → existing item id, or new-entry title (resolved after save). */
+  images: Array<{ filename: string; itemId: string | null; newTitle: string | null; where: string }>;
+  unassignedImages: HostImportSkip[];
+};
+
+const norm = (value: string) => value.normalize("NFKC").trim().toLocaleLowerCase("sl");
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** Plain paragraphs → the guide's rich-text paragraphs. */
+export function paragraphsToHtml(text: string): string {
+  return text.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean)
+    .map((part) => `<p>${escapeHtml(part).replace(/\n/g, "<br>")}</p>`).join("");
+}
+
+function validScalar(key: ScalarField, value: string): boolean {
+  if (key === "guestEmail") return EMAIL_RE.test(value);
+  if (key === "website") {
+    try {
+      const protocol = new URL(value).protocol;
+      return protocol === "http:" || protocol === "https:";
+    } catch {
+      return false;
+    }
+  }
+  if (key === "checkInFrom" || key === "checkOutUntil") return TIME_RE.test(value);
+  return true;
+}
+
+/** Turns a model proposal into a fill-only package patch plus a full report. */
+export function planHostImport(
+  context: HostImportContext,
+  out: HostImportModelOutput,
+  imageNames: string[],
+): HostImportPlan {
+  const d = context.data;
+  const patch: Partial<HostOnboardingData> = {};
+  const placed: HostImportReportLine[] = [];
+  const skipped: HostImportSkip[] = [];
+
+  for (const key of SCALAR_FIELDS) {
+    const value = (out.fields?.[key] ?? "").trim();
+    if (!value) continue;
+    const label = SCALAR_LABELS[key];
+    if (d[key]?.trim()) {
+      skipped.push({ what: `${label}: ${value.slice(0, 80)}`, reason: "Polje je že izpolnjeno; uvoz ga ne prepiše." });
+      continue;
+    }
+    if (!validScalar(key, value)) {
+      skipped.push({ what: `${label}: ${value.slice(0, 80)}`, reason: "Vrednost ni v veljavni obliki." });
+      continue;
+    }
+    patch[key] = value;
+    placed.push({ what: value.length > 80 ? `${value.slice(0, 80)}…` : value, where: label });
+  }
+
+  const contactNames = new Set(d.contacts.map((row) => norm(row.name)));
+  const contacts = [];
+  for (const row of out.contacts ?? []) {
+    const name = row.name.trim();
+    const phone = row.phone.trim();
+    if (!name || !phone) continue;
+    if (contactNames.has(norm(name))) {
+      skipped.push({ what: `Kontakt ${name}`, reason: "Kontakt s tem imenom že obstaja." });
+      continue;
+    }
+    contactNames.add(norm(name));
+    contacts.push({ id: randomUUID(), name, phone });
+    placed.push({ what: `${name} (${phone})`, where: "Kontakti" });
+  }
+  if (contacts.length) patch.contacts = contacts;
+
+  const offerCategories = new Set(context.contentSections.filter((s) => s.key === "offer")
+    .flatMap((s) => s.categories.map((c) => c.id)));
+  const offerNames = new Set(d.offers.map((row) => norm(row.name)));
+  const offers = [];
+  for (const row of out.offers ?? []) {
+    const name = row.name.trim();
+    if (!name) continue;
+    if (offerNames.has(norm(name))) {
+      skipped.push({ what: `Ponudba ${name}`, reason: "Ta ponudba že obstaja." });
+      continue;
+    }
+    offerNames.add(norm(name));
+    const categoryId = offerCategories.has(row.categoryId) ? row.categoryId : undefined;
+    offers.push({ id: randomUUID(), name, price: row.price.trim(), ...(categoryId ? { categoryId } : {}) });
+    placed.push({ what: row.price.trim() ? `${name} — ${row.price.trim()}` : name, where: "Ponudba in cene" });
+  }
+  if (offers.length) patch.offers = offers;
+
+  const eventNames = new Set(d.events.map((row) => `${norm(row.name)}|${row.date}`));
+  const events = [];
+  for (const row of out.events ?? []) {
+    const name = row.name.trim();
+    if (!name) continue;
+    const date = DATE_RE.test(row.date) ? row.date : "";
+    const time = TIME_RE.test(row.time) ? row.time : "";
+    if (eventNames.has(`${norm(name)}|${date}`)) {
+      skipped.push({ what: `Dogodek ${name}`, reason: "Dogodek že obstaja." });
+      continue;
+    }
+    eventNames.add(`${norm(name)}|${date}`);
+    events.push({ id: randomUUID(), name, date, time });
+    placed.push({ what: [name, date, time].filter(Boolean).join(" · "), where: "Dogodki" });
+  }
+  if (events.length) patch.events = events;
+
+  const recCategories = new Map(context.recommendationCategories.map((c) => [c.key, c.label]));
+  const recKeys = new Set(d.recommendations.map((row) => `${row.categoryId}|${norm(row.name)}`));
+  const recommendations = [...d.recommendations];
+  for (const row of out.recommendations ?? []) {
+    const name = row.name.trim();
+    if (!name) continue;
+    const label = recCategories.get(row.categoryKey);
+    if (!label) {
+      skipped.push({ what: `Priporočilo ${name}`, reason: "Ni ustrezne kategorije priporočil." });
+      continue;
+    }
+    if (recKeys.has(`${row.categoryKey}|${norm(name)}`)) {
+      skipped.push({ what: `Priporočilo ${name}`, reason: "Priporočilo že obstaja." });
+      continue;
+    }
+    recKeys.add(`${row.categoryKey}|${norm(name)}`);
+    recommendations.push({ id: randomUUID(), categoryId: row.categoryKey, name });
+    placed.push({ what: name, where: `Priporočila → ${label}` });
+  }
+  if (recommendations.length > d.recommendations.length) patch.recommendations = recommendations;
+
+  const items = new Map((d.canonicalItems ?? []).map((row) => [row.id, row]));
+  const canonical: HostOnboardingCanonicalItem[] = [];
+  const stayLabel = new Map(context.contentSections.filter((s) => s.key === "stay")
+    .flatMap((s) => s.categories.map((c) => [c.id, c] as const)));
+  for (const row of out.entryTexts ?? []) {
+    const item = items.get(row.itemId);
+    const body = row.body.trim();
+    if (!body) continue;
+    if (!item || item.sectionKey !== "stay") {
+      skipped.push({ what: body.slice(0, 80), reason: "Predlagani vnos ne obstaja v obrazcu." });
+      continue;
+    }
+    if (plain(item.body)) {
+      skipped.push({ what: `${item.title}: ${body.slice(0, 60)}`, reason: "Vnos že ima besedilo; uvoz ga ne prepiše." });
+      continue;
+    }
+    if (item.categoryKey === "house" && patch.houseRulesParking !== undefined) {
+      skipped.push({ what: `${item.title}: ${body.slice(0, 60)}`, reason: "Hišni red je že izpolnjen iz istega uvoza." });
+      continue;
+    }
+    canonical.push({ ...item, body: paragraphsToHtml(body) });
+    placed.push({ what: body.length > 80 ? `${body.slice(0, 80)}…` : body, where: `Vnos »${item.title}«` });
+  }
+
+  const newByRef = new Map<string, string>();
+  const takenTitles = new Set((d.canonicalItems ?? []).map((row) => norm(row.title)));
+  for (const row of out.newEntries ?? []) {
+    const title = row.title.trim();
+    const category = stayLabel.get(row.categoryId);
+    if (!title) continue;
+    if (!category) {
+      skipped.push({ what: title, reason: "Ni ustrezne kategorije v razdelku Nastanitev." });
+      continue;
+    }
+    if (takenTitles.has(norm(title))) {
+      skipped.push({ what: title, reason: "Vnos s tem naslovom že obstaja." });
+      continue;
+    }
+    takenTitles.add(norm(title));
+    newByRef.set(row.ref, title);
+    canonical.push(newEntry(`new-${randomUUID()}`, category, title, paragraphsToHtml(row.body.trim())));
+    placed.push({ what: title, where: `Nov vnos v »${category.label}«` });
+  }
+  if (canonical.length) patch.canonicalItems = canonical;
+
+  const images: HostImportPlan["images"] = [];
+  const unassignedImages: HostImportSkip[] = [];
+  const proposals = new Map((out.images ?? []).map((row) => [row.filename, row]));
+  for (const filename of imageNames) {
+    const proposal = proposals.get(filename);
+    const item = proposal ? items.get(proposal.target) : undefined;
+    const newTitle = proposal ? newByRef.get(proposal.target) : undefined;
+    if (item) images.push({ filename, itemId: item.id, newTitle: null, where: `Vnos »${item.title}«` });
+    else if (newTitle) images.push({ filename, itemId: null, newTitle, where: `Nov vnos »${newTitle}«` });
+    else unassignedImages.push({ what: filename, reason: proposal?.reason || "Ime datoteke ne ustreza nobenemu vnosu." });
+  }
+  for (const row of out.unplaced ?? []) {
+    if (row.excerpt.trim()) skipped.push({ what: row.excerpt.trim().slice(0, 120), reason: row.reason });
+  }
+  return { patch, placed, skipped, images, unassignedImages };
+}
+
+function newEntry(id: string, category: Category, title: string, body: string): HostOnboardingCanonicalItem {
+  return {
+    id, gpxRoute: null, categoryId: category.id, categoryKey: category.key, sectionKey: "stay",
+    title, body, price: "", priceUnit: "", phone: "", website: "", mapQuery: "",
+    difficulty: "", duration: "", distance: "", noteType: "", noteText: "", bullets: [],
+    tint: "", frame: "", isVisible: true, orderEnabled: false, soldOut: false,
+    producerName: "", producerNote: "",
+  };
+}
+
+let modelOverride: HostImportModel | null = null;
+/** Tests inject a deterministic model; production uses the integration proxy. */
+export function _setHostImportModelOverride(model: HostImportModel | null): void {
+  modelOverride = model;
+}
+
+export const hostImportModel: HostImportModel = async (input) => {
+  if (modelOverride) return modelOverride(input);
+  const { openai } = await import("@workspace/integrations-openai-ai-server");
+  const response = await openai.chat.completions.create({
+    model: HOST_IMPORT_MODEL,
+    max_completion_tokens: 16_384,
+    messages: [
+      { role: "system", content: input.system },
+      { role: "user", content: input.user },
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: { name: "host_onboarding_import", strict: true, schema: input.schema as Record<string, unknown> },
+    },
+  }, { signal: AbortSignal.timeout(180_000) });
+  const content = response.choices[0]?.message?.content;
+  const provider = response as unknown as {
+    cost?: number;
+    usage?: {
+      cost?: number;
+      prompt_tokens?: number;
+      completion_tokens?: number;
+      prompt_tokens_details?: { cached_tokens?: number };
+    };
+  };
+  const inputTokens = provider.usage?.prompt_tokens ?? 0;
+  const outputTokens = provider.usage?.completion_tokens ?? 0;
+  return {
+    content: content ? JSON.parse(content) as HostImportModelOutput : null,
+    inputTokens,
+    outputTokens,
+    costUsd: provider.cost ?? provider.usage?.cost ?? calculateCreatorC1Cost({
+      inputTokens,
+      outputTokens,
+      cachedInputTokens: provider.usage?.prompt_tokens_details?.cached_tokens ?? 0,
+      cacheWriteTokens: 0,
+    }),
+  };
+};

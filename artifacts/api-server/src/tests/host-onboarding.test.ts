@@ -173,15 +173,21 @@ test("actor gate classifies all onboarding routes without tenant identity from b
     route.method === "post" && route.path === "/admin/host/onboarding/categories"
   );
   assert.equal(categoryCreate?.binding.kind, "host-self");
+  // Material import is operator-only and has no host-self twin.
+  const importRoutes = ownerRoutes.filter((route) =>
+    route.path === "/admin/tenants/:id/host/onboarding/form/import"
+  );
+  assert.deepEqual(importRoutes.map((route) => route.method), ["post"]);
+  assert.ok(!hostRoutes.some((route) => route.path.endsWith("/import")), "hosts never reach the import");
   const operatorForm = ownerRoutes.filter((route) =>
-    route.path.startsWith("/admin/tenants/:id/host/onboarding/form")
+    route.path.startsWith("/admin/tenants/:id/host/onboarding/form") && !importRoutes.includes(route)
   );
   // Every host-self form endpoint has exactly one owner-only operator twin.
   assert.deepEqual(
     operatorForm.map((route) => `${route.method} ${route.path.replace("/admin/tenants/:id/host/onboarding/form", "")}`).sort(),
     hostRoutes.map((route) => `${route.method} ${route.path.replace("/admin/host/onboarding", "")}`).sort(),
   );
-  assert.equal(ownerRoutes.length - operatorForm.length, 5);
+  assert.equal(ownerRoutes.length - operatorForm.length - importRoutes.length, 5);
   assert.ok(ownerRoutes.some((route) =>
     route.method === "post" && route.path === "/admin/tenants/:id/host/onboarding/:roundId/transfer"
   ), "only the operator may transfer a host package into the guide");

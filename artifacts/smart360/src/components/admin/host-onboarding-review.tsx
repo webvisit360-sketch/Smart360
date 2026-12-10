@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from "react";
 import { format } from "date-fns";
 import { Link } from "wouter";
+import { navigate } from "wouter/use-browser-location";
+import { HostMaterialImport } from "./host-material-import";
 import { AlertCircle, Image as ImageIcon, Loader2, UserRoundCog } from "lucide-react";
 import {
   OwnerOnboardingRound,
@@ -272,22 +274,18 @@ export function RoundReview({
   );
 }
 
-/** Opening fails visibly; a missing host account points to where it is created. */
-function OpenFormError({ error }: { error: Error & { status?: number } }) {
-  // Server text is never rendered; 409 is the only "no host account" outcome.
-  const noHost = error.status === 409;
+/** Opening fails visibly; server text is never rendered. */
+function OpenFormError() {
   return <div role="alert" data-testid="open-form-error" style={{ borderColor: "#DD9A2B" }} className="max-w-md text-sm text-[#121A14] bg-white border rounded-[10px] px-4 py-3 text-left">
-    <p className="font-semibold">{noHost ? "Namestitev še nima gostiteljskega računa." : "Obrazca ni bilo mogoče odpreti. Poskusite znova."}</p>
-    {noHost && <>
-      <p className="mt-1 text-[#66716A]">Najprej ustvarite gostiteljski račun (povabilo) v zavihku Splošno → »Gostiteljski račun in povabila«. Nato obrazec odprete tukaj.</p>
-      <Button className="mt-3" size="sm" variant="outline" onClick={() => window.dispatchEvent(new CustomEvent("admin-place-navigate", { detail: { tab: "general" } }))}>Odpri Splošno</Button>
-    </>}
+    <p className="font-semibold">Obrazca ni bilo mogoče odpreti. Poskusite znova.</p>
   </div>;
 }
 
 function HostOnboardingReview({ tenantId }: { tenantId: string }) {
   const query = useGetOwnerOnboarding(tenantId, { enabled: !!tenantId });
   const openMutation = useOpenOnboarding(tenantId);
+  // The operator opens the form directly: no host account, invite or email needed.
+  const openForm = () => openMutation.mutate(undefined, { onSuccess: () => navigate(`${(import.meta.env.BASE_URL ?? "/").replace(/\/$/, "")}/admin/tenants/${tenantId}/obrazec`) });
   const reopenMutation = useReopenOnboarding(tenantId);
   const rounds = useMemo(() => [...(query.data?.rounds || [])].sort((a, b) => b.round - a.round), [query.data]);
   const openEntry = (entry: HostDraft) => {
@@ -305,13 +303,13 @@ function HostOnboardingReview({ tenantId }: { tenantId: string }) {
   if (query.isLoading) return <div className="flex justify-center p-12"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>;
   if (query.isError) return <Card><CardContent className="p-8 text-center"><AlertCircle className="mx-auto mb-3 text-red-600" /><p className="font-semibold">Podatkov obrazca ni bilo mogoče naložiti.</p><p className="text-sm text-red-700 mt-1">{query.error.message}</p><Button className="mt-4" variant="outline" onClick={() => void query.refetch()}>Poskusi znova</Button></CardContent></Card>;
 
-  if (!activeRound) return <Card><CardHeader><CardTitle>Obrazec za gostitelja</CardTitle></CardHeader><CardContent><div className="text-center p-8 border-2 border-dashed rounded-2xl flex flex-col items-center gap-4"><UserRoundCog className="w-12 h-12 opacity-20" /><p>Gostitelj še nima odprtega obrazca.</p><Button onClick={() => openMutation.mutate()} disabled={openMutation.isPending}>{openMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Odpri obrazec</Button>{openMutation.error && <OpenFormError error={openMutation.error} />}</div></CardContent></Card>;
+  if (!activeRound) return <Card><CardHeader><CardTitle>Obrazec za gostitelja</CardTitle></CardHeader><CardContent><div className="text-center p-8 border-2 border-dashed rounded-2xl flex flex-col items-center gap-4"><UserRoundCog className="w-12 h-12 opacity-20" /><p>Obrazec še ni odprt. Odprete ga lahko takoj, brez gostiteljskega računa in brez pošiljanja e-pošte.</p><Button onClick={openForm} disabled={openMutation.isPending} data-testid="button-open-host-form">{openMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Odpri obrazec</Button>{openMutation.error && <OpenFormError />}</div></CardContent></Card>;
 
   return <Card>
     <CardHeader className="gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <CardTitle className="min-w-0 break-words">Vsebina gostitelja</CardTitle>
-        {rounds[0]?.status === "draft" && <Button asChild data-testid="button-edit-host-form"><Link href={`/admin/tenants/${tenantId}/obrazec`}>Uredi obrazec</Link></Button>}
+        {rounds[0]?.status === "draft" && <div className="flex flex-wrap gap-2"><HostMaterialImport tenantId={tenantId} /><Button asChild data-testid="button-edit-host-form"><Link href={`/admin/tenants/${tenantId}/obrazec`}>Uredi obrazec</Link></Button></div>}
         {rounds[0]?.status === "submitted" && <Button variant="outline" onClick={() => reopenMutation.mutate(crypto.randomUUID())} disabled={reopenMutation.isPending}>{reopenMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Ponovno odpri obrazec</Button>}
       </div>
       {rounds.length > 1 && (

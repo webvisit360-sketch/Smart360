@@ -9,6 +9,7 @@ import {
   hostInvitesTable,
   hostPasswordResetsTable,
   hostAuthEventsTable,
+  hostOnboardingRoundsTable,
   changelogTable,
   tenantsTable,
   type HostUser,
@@ -923,6 +924,11 @@ export async function upsertHostAccountForTenant(
     .values({ email, passwordHash: null })
     .returning();
   await db.insert(hostMembershipsTable).values({ hostUserId: user!.id, tenantId });
+  // A form the operator prepared before any account existed now belongs to
+  // this host, so the first sign-in shows everything already entered.
+  await db.update(hostOnboardingRoundsTable)
+    .set({ hostUserId: user!.id })
+    .where(and(eq(hostOnboardingRoundsTable.tenantId, tenantId), isNull(hostOnboardingRoundsTable.hostUserId)));
   await audit("account_created", user!.id, req);
   return { ok: true, created: true, email };
 }

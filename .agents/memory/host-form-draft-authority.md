@@ -80,3 +80,8 @@ Host-scoped content PATCH must not row-lock Creator's SELECT-only projection.
 **Why:** PostgreSQL requires UPDATE privilege for `SELECT ... FOR UPDATE` even when the query matches no rows. An ordinary host item edit consequently failed with SQLSTATE 42501 because the shared item PATCH locked `creator_place_materializations`, despite its host grant being SELECT only.
 
 **How to apply:** Keep host item writes under their tenant-scoped RLS connection and lock the item row to serialize with Creator item mutations. Read active Creator materializations without `FOR UPDATE` for hosts to preserve the machine-owned distance; retain projection row locks for operator edits. Do not grant hosts UPDATE on Creator tables or escape to the privileged pool for an ordinary edit. Onboarding autosave uses its own limited-role canonical transaction; only submitted recommendation processing deliberately enters the privileged, tenant-bound post-commit transaction. Test real HTTP host sessions and the limited DB role, including empty Creator matches.
+Operator may open/fill a form before any host account exists; such rounds have NULL host_user_id and are attached to the host account when the operator creates it. Welcome/invite emails are never a precondition for the form.
+
+**Why:** the owner prepares the whole guide before sending any welcome (Dec 2026) and approved `ALTER TABLE host_onboarding_rounds ALTER COLUMN host_user_id DROP NOT NULL`. Production needs this ALTER verified after Publish (catalog check), since Publish may not apply NOT NULL drops.
+
+**How to apply:** query rounds via the null-aware host predicate, never `eq(hostUserId, …)`. Material import is fill-only into the package and must self-report placements, skips, unplaced images and cost.
