@@ -158,6 +158,7 @@ export const ADMIN_ROUTE_REGISTRY: RouteSpec[] = [
     ["post", "/items/:itemId/gpx"], ["delete", "/items/:itemId/gpx"],
     // Material import (texts + named images → package, fill-only).
     ["post", "/import"],
+    ["post", "/reset"],
   ] as const).map(([method, suffix]): RouteSpec => ({
     method, path: `/admin/tenants/:id/host/onboarding/form${suffix}`, binding: OWNER,
   })),

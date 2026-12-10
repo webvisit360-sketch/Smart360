@@ -25,6 +25,7 @@ import {
   currentHostOnboarding,
   createHostOnboardingCategory,
   mutateHostPackage,
+  resetHostPackage,
   type PackageMutation,
   hostCustomCategoriesAreSubmittable,
   openHostOnboarding,
@@ -1643,6 +1644,51 @@ router.post(
     res.json(result);
   },
 );
+
+// ---------------------------------------------------------------------------
+// Operator "Počisti obrazec": package areas outside `keep` return to the
+// guide baseline. dryRun previews the summary. Owner-only path.
+// ---------------------------------------------------------------------------
+const RESET_KEEP = new Set(["accommodationName", "events", "contacts", "offers", "recommendations", "photos"]);
+
+router.post(`${OPERATOR_FORM_BASE}/reset`, async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
+  if (!actor) return;
+  if (!actor.operator) {
+    fail(res, 404, "Not found");
+    return;
+  }
+  const body = (req.body ?? {}) as { keep?: unknown; dryRun?: unknown };
+  if (
+    !Array.isArray(body.keep) || body.keep.length > RESET_KEEP.size ||
+    !body.keep.every((key) => typeof key === "string" && RESET_KEEP.has(key)) ||
+    typeof body.dryRun !== "boolean"
+  ) {
+    fail(res, 400, "Neveljavna izbira.");
+    return;
+  }
+  const result = await resetHostPackage(
+    actor.tenantId, actor.hostUserId, new Set(body.keep as never[]), body.dryRun,
+  );
+  if (!result.ok) {
+    fail(res, result.status, result.message);
+    return;
+  }
+  for (const objectPath of result.photoPaths) {
+    for (const path of [objectPath, hostOnboardingObjectCounterpart(objectPath)]) {
+      if (!path) continue;
+      const file = await storage.getObjectEntityFile(path).catch(() => null);
+      if (file) await file.delete({ ignoreNotFound: true }).catch((error: unknown) => {
+        req.log.warn({ err: error }, "host onboarding reset photo file delete failed");
+      });
+    }
+  }
+  if (!body.dryRun) {
+    req.log.info({ tenantId: actor.tenantId, operation: "host_onboarding_reset", keep: body.keep, removed: result.removed },
+      "Host onboarding package reset");
+  }
+  res.json({ removed: result.removed });
+});
 
 // ---------------------------------------------------------------------------
 // Operator material import: texts and named images are sorted by the model

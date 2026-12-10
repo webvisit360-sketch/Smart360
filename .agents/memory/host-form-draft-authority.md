@@ -13,6 +13,8 @@ description: Host form now edits a per-round review package; only the operator's
 
 **Why:** owner wants full entry/correction access per host without logging in as the host. **How to apply:** add any new form endpoint to both path sets and the central gate; private photo URLs must use the actor's path base (img tags cannot add headers).
 
+**Event details and form reset (owner-approved, 2026-12-10):** events carry an optional plain-text description that becomes the event item body on transfer; the import must route all event info there, never to skipped. Clearing a form is a deterministic operator button (keep-checkboxes, dry-run preview), not a free-text model command — the owner accepted that deletion must never be model-decided. Reset returns areas to the package's own guide baseline, so a later transfer carries no change for them.
+
 The client-side lessons below (baselines, rebases, recovery, media serialization) still apply to the form; statements that saves edit the canonical draft are historical.
 
 The host form and operator editor are two views of the same tenant draft. Intentional host edits to ordinary content are authorized draft edits, not suggestions that silently retain an operator's older value. The newer owner decision supersedes the old Creator-queue rule: submitted Okolica names create ordinary unpublished draft items directly; never enqueue new host recommendations.

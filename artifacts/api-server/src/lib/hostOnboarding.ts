@@ -45,7 +45,10 @@ import {
   packageRevision,
   packageStructure,
   packageView,
+  resetPackage,
   type PackageData,
+  type PackageResetSummary,
+  type ResetKeepArea,
 } from "./hostOnboardingPackage";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -466,6 +469,58 @@ export async function mutateHostPackage(
       updatedAt: new Date(),
     }).where(eq(hostOnboardingRoundsTable.id, round.id));
     return outcome;
+  });
+}
+
+export type ResetHostPackageResult =
+  | { ok: true; removed: PackageResetSummary & { photos: number }; photoPaths: string[] }
+  | { ok: false; status: number; message: string };
+
+/**
+ * Operator "Počisti obrazec": returns every package area outside `keep` to the
+ * guide baseline and removes not-yet-submitted round photos (unless kept).
+ * `dryRun` reports the same summary without writing. Never touches the guide.
+ */
+export async function resetHostPackage(
+  tenantId: string,
+  hostUserId: string | null,
+  keep: ReadonlySet<ResetKeepArea | "photos">,
+  dryRun: boolean,
+): Promise<ResetHostPackageResult> {
+  return db.transaction(async (tx) => {
+    const [locked] = await tx.select().from(hostOnboardingRoundsTable).where(and(
+      eq(hostOnboardingRoundsTable.tenantId, tenantId),
+      roundHost(hostUserId),
+    )).orderBy(desc(hostOnboardingRoundsTable.round)).limit(1).for("update");
+    if (!locked) return { ok: false, status: 404, message: "Obrazec za to namestitev še ni odprt." };
+    if (locked.status !== "draft") {
+      return { ok: false, status: 409, message: "Oddanega obrazca ni več mogoče spreminjati." };
+    }
+    const { round, pkg } = await ensureDraftPackage(tx, locked);
+    if (!pkg) return { ok: false, status: 404, message: "Obrazec za to namestitev še ni odprt." };
+    const { data, removed } = resetPackage(pkg, keep as ReadonlySet<ResetKeepArea>);
+    const photoFilter = and(
+      eq(hostOnboardingPhotosTable.onboardingId, round.id),
+      sql`${hostOnboardingPhotosTable.status} IN ('uploading','ready')`,
+    );
+    const photos = keep.has("photos")
+      ? []
+      : dryRun
+        ? await tx.select({ objectPath: hostOnboardingPhotosTable.objectPath }).from(hostOnboardingPhotosTable).where(photoFilter)
+        : await tx.delete(hostOnboardingPhotosTable).where(photoFilter)
+            .returning({ objectPath: hostOnboardingPhotosTable.objectPath });
+    if (!dryRun) {
+      await tx.update(hostOnboardingRoundsTable).set({
+        draftData: data,
+        revision: round.revision + 1,
+        updatedAt: new Date(),
+      }).where(eq(hostOnboardingRoundsTable.id, round.id));
+    }
+    return {
+      ok: true,
+      removed: { ...removed, photos: photos.length },
+      photoPaths: dryRun ? [] : photos.map((row) => row.objectPath),
+    };
   });
 }
 
