@@ -365,7 +365,7 @@ export default function AdminTenantEdit() {
   useEffect(() => {
     const navigate = (event: Event) => {
       const tab = (event as CustomEvent<{ tab: string }>).detail?.tab;
-      if (tab === "content" || tab === "kreator") setActiveTab(tab);
+      if (tab === "content" || tab === "kreator" || tab === "general") setActiveTab(tab);
     };
     window.addEventListener("admin-place-navigate", navigate);
     return () => window.removeEventListener("admin-place-navigate", navigate);

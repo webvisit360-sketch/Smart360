@@ -272,6 +272,19 @@ export function RoundReview({
   );
 }
 
+/** Opening fails visibly; a missing host account points to where it is created. */
+function OpenFormError({ error }: { error: Error & { status?: number } }) {
+  // Server text is never rendered; 409 is the only "no host account" outcome.
+  const noHost = error.status === 409;
+  return <div role="alert" data-testid="open-form-error" style={{ borderColor: "#DD9A2B" }} className="max-w-md text-sm text-[#121A14] bg-white border rounded-[10px] px-4 py-3 text-left">
+    <p className="font-semibold">{noHost ? "Namestitev še nima gostiteljskega računa." : "Obrazca ni bilo mogoče odpreti. Poskusite znova."}</p>
+    {noHost && <>
+      <p className="mt-1 text-[#66716A]">Najprej ustvarite gostiteljski račun (povabilo) v zavihku Splošno → »Gostiteljski račun in povabila«. Nato obrazec odprete tukaj.</p>
+      <Button className="mt-3" size="sm" variant="outline" onClick={() => window.dispatchEvent(new CustomEvent("admin-place-navigate", { detail: { tab: "general" } }))}>Odpri Splošno</Button>
+    </>}
+  </div>;
+}
+
 function HostOnboardingReview({ tenantId }: { tenantId: string }) {
   const query = useGetOwnerOnboarding(tenantId, { enabled: !!tenantId });
   const openMutation = useOpenOnboarding(tenantId);
@@ -292,7 +305,7 @@ function HostOnboardingReview({ tenantId }: { tenantId: string }) {
   if (query.isLoading) return <div className="flex justify-center p-12"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>;
   if (query.isError) return <Card><CardContent className="p-8 text-center"><AlertCircle className="mx-auto mb-3 text-red-600" /><p className="font-semibold">Podatkov obrazca ni bilo mogoče naložiti.</p><p className="text-sm text-red-700 mt-1">{query.error.message}</p><Button className="mt-4" variant="outline" onClick={() => void query.refetch()}>Poskusi znova</Button></CardContent></Card>;
 
-  if (!activeRound) return <Card><CardHeader><CardTitle>Obrazec za gostitelja</CardTitle></CardHeader><CardContent><div className="text-center p-8 border-2 border-dashed rounded-2xl flex flex-col items-center gap-4"><UserRoundCog className="w-12 h-12 opacity-20" /><p>Gostitelj še nima odprtega obrazca.</p><Button onClick={() => openMutation.mutate()} disabled={openMutation.isPending}>{openMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Odpri obrazec</Button></div></CardContent></Card>;
+  if (!activeRound) return <Card><CardHeader><CardTitle>Obrazec za gostitelja</CardTitle></CardHeader><CardContent><div className="text-center p-8 border-2 border-dashed rounded-2xl flex flex-col items-center gap-4"><UserRoundCog className="w-12 h-12 opacity-20" /><p>Gostitelj še nima odprtega obrazca.</p><Button onClick={() => openMutation.mutate()} disabled={openMutation.isPending}>{openMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Odpri obrazec</Button>{openMutation.error && <OpenFormError error={openMutation.error} />}</div></CardContent></Card>;
 
   return <Card>
     <CardHeader className="gap-3">
