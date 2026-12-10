@@ -51,52 +51,58 @@ function filledPackage(): PackageData {
   };
 }
 
-test("reset keeps name and events, returns everything else to the guide baseline", () => {
+test("reset keeps name and events; everything else leaves the form and is marked for deletion", () => {
   const { data, removed } = resetPackage(filledPackage(), new Set(["accommodationName", "events"]));
   assert.equal(data.accommodationName, "Nindri Indri");
   assert.equal(data.wifiName, "");
-  assert.deepEqual(data.contacts, baseline.contacts);
+  assert.deepEqual(data.contacts, []);
   assert.deepEqual(data.offers, []);
   assert.deepEqual(data.recommendations, []);
   assert.deepEqual(data.events.map((row) => row.id), ["e1", "e2"]);
   assert.equal(data.events[0]!.description, "Tudi 17.–19. 12.");
-  // Event entry body stays as edited; other entries return to the guide; created entry is gone.
-  assert.deepEqual(data.canonicalItems!.map((row) => [row.id, row.body]), [
-    ["i1", "<p>Vodnik</p>"],
-    ["e1", "<p>Opis</p><p>Tudi 17.–19. 12.</p>"],
-  ]);
-  // Guide media restored; only the event's staged image is kept.
-  assert.deepEqual(data.media!.map((row) => row.id), ["g1", "s2"]);
+  // Event entry and its staged image are kept; stay entries leave the form.
+  assert.deepEqual(data.canonicalItems!.map((row) => row.id), ["e1"]);
+  assert.deepEqual(data.media!.map((row) => row.id), ["s2"]);
   assert.deepEqual(data.staging.stagedMediaIds, ["s2"]);
   assert.deepEqual(data.staging.createdItemIds, []);
   assert.deepEqual(data.staging.createdCategories, []);
-  assert.deepEqual(data.staging.deleted, { contacts: [], offers: [], events: [], media: [] });
+  // Guide rows to delete on transfer: guide contact, guide stay entry (not the event, not the created entry).
+  assert.deepEqual(data.staging.deleted.contacts, ["k1"]);
+  assert.deepEqual(data.staging.deleted.events, []);
+  assert.deepEqual(data.staging.deleted.items, ["i1"]);
+  // Guide image of a trashed entry stays with it (restorable), not hard-deleted.
+  assert.deepEqual(data.staging.deleted.media, []);
   assert.deepEqual(removed.fields, ["wifiName"]);
-  assert.equal(removed.contacts, 2);
+  assert.equal(removed.contacts, 1);
   assert.equal(removed.offers, 1);
   assert.equal(removed.recommendations, 1);
   assert.equal(removed.events, 0);
   assert.equal(removed.entries, 1);
   assert.equal(removed.newEntries, 1);
-  assert.equal(removed.media, 2);
+  assert.equal(removed.media, 1);
   assert.equal(removed.customCategories, 1);
 });
 
-test("reset without keeping events restores the guide events and their bodies", () => {
-  const { data, removed } = resetPackage(filledPackage(), new Set());
-  assert.equal(data.accommodationName, "Stara");
-  assert.deepEqual(data.events, baseline.events);
-  assert.equal(data.canonicalItems!.find((row) => row.id === "e1")!.body, "<p>Opis</p>");
-  assert.deepEqual(data.media!.map((row) => row.id), ["g1"]);
+test("reset marks guide places for the trash and keeps nothing when nothing is checked", () => {
+  const pkg = filledPackage();
+  pkg.staging.baseline.recommendations = [{ id: "p1", categoryId: "food", name: "Stara gostilna" }];
+  const { data, removed } = resetPackage(pkg, new Set());
+  assert.equal(data.accommodationName, "");
+  assert.deepEqual(data.events, []);
+  assert.deepEqual(data.staging.deleted.events, ["e1"]);
+  assert.deepEqual(data.staging.deleted.recommendations, ["p1"]);
+  assert.deepEqual(data.canonicalItems, []);
+  assert.deepEqual(data.media, []);
   assert.equal(removed.events, 2);
   assert.ok(removed.fields.includes("accommodationName"));
 });
 
-test("reset of an unchanged package reports nothing", () => {
-  const pkg: PackageData = { ...structuredClone(baseline), staging: emptyStaging(baseline) };
-  const { removed } = resetPackage(pkg, new Set());
-  assert.deepEqual(removed, {
-    fields: [], contacts: 0, offers: 0, events: 0, recommendations: 0,
-    entries: 0, newEntries: 0, media: 0, customCategories: 0,
-  });
+test("kept areas stay exactly as they are", () => {
+  const pkg = filledPackage();
+  const { data } = resetPackage(pkg, new Set(["accommodationName", "events", "contacts", "offers", "recommendations"]));
+  assert.deepEqual(data.contacts, pkg.contacts);
+  assert.deepEqual(data.staging.deleted.contacts, ["k1"]);
+  assert.deepEqual(data.offers, pkg.offers);
+  assert.deepEqual(data.recommendations, pkg.recommendations);
+  assert.deepEqual(data.staging.deleted.recommendations, []);
 });

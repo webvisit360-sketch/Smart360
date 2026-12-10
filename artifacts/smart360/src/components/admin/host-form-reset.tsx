@@ -25,7 +25,7 @@ const KEEP_OPTIONS: Array<{ key: KeepArea; label: string }> = [
   { key: "events", label: "Dogodki (s podrobnostmi in slikami)" },
   { key: "contacts", label: "Kontakti" },
   { key: "offers", label: "Ponudba in cene" },
-  { key: "recommendations", label: "Priporočila" },
+  { key: "recommendations", label: "Kraji v okolici" },
   { key: "photos", label: "Splošne fotografije obrazca" },
 ];
 
@@ -46,13 +46,13 @@ function summaryLines(removed: Removed): string[] {
   const lines: string[] = [];
   if (removed.fields.length) lines.push(`Polja: ${removed.fields.map((key) => FIELD_LABELS[key] ?? key).join(", ")}`);
   const counts: Array<[number, string]> = [
-    [removed.events, "Dogodki (spremembe)"],
-    [removed.contacts, "Kontakti (spremembe)"],
-    [removed.offers, "Ponudba (spremembe)"],
-    [removed.recommendations, "Priporočila (spremembe)"],
-    [removed.entries, "Besedila vnosov (spremembe)"],
+    [removed.events, "Dogodki"],
+    [removed.contacts, "Kontakti"],
+    [removed.offers, "Ponudba"],
+    [removed.recommendations, "Kraji v okolici"],
+    [removed.entries, "Vnosi nastanitve"],
     [removed.newEntries, "Novi vnosi"],
-    [removed.media, "Slike vnosov (dodane ali označene za odstranitev)"],
+    [removed.media, "Slike v obrazcu"],
     [removed.customCategories, "Lastne kategorije"],
     [removed.photos, "Splošne fotografije"],
   ];
@@ -60,7 +60,7 @@ function summaryLines(removed: Removed): string[] {
   return lines;
 }
 
-/** Operator-only: returns the open form package to the guide's current state, except the kept areas. */
+/** Operator-only: removes unchecked areas from the form; the transfer then deletes them from the guide draft. */
 export function HostFormReset({ tenantId }: { tenantId: string }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -130,7 +130,7 @@ export function HostFormReset({ tenantId }: { tenantId: string }) {
         <DialogHeader>
           <DialogTitle>{done ? "Obrazec je počiščen" : "Počisti obrazec"}</DialogTitle>
           <DialogDescription>
-            Vse, kar ni označeno, se v obrazcu vrne na trenutno stanje vodnika. Vodnik ostane nespremenjen.
+            Vse, kar ni označeno, se odstrani iz obrazca. Ob »Prenesi v vodnik« se ti vnosi, kraji in polja izbrišejo tudi iz vodnika (vnosi gredo v koš s slikami vred), na novo dodano pa se doda. Gostje spremembe vidijo šele po Objavi.
           </DialogDescription>
         </DialogHeader>
 
@@ -147,7 +147,7 @@ export function HostFormReset({ tenantId }: { tenantId: string }) {
         </fieldset>}
 
         <section className="mt-2" data-testid="reset-summary">
-          <h3 className="text-sm font-semibold text-[#121A14]">{done ? "Odstranjeno iz obrazca" : "Iz obrazca bo odstranjeno"}</h3>
+          <h3 className="text-sm font-semibold text-[#121A14]">{done ? "Odstranjeno iz obrazca (iz vodnika ob prenosu)" : "Odstranjeno bo iz obrazca, ob prenosu tudi iz vodnika"}</h3>
           {!preview && !error && <p className="mt-2 text-sm text-[#66716A] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Preverjam …</p>}
           {preview && (lines.length
             ? <ul className="mt-2 space-y-1 text-sm text-[#121A14] list-disc pl-5">{lines.map((line) => <li key={line}>{line}</li>)}</ul>

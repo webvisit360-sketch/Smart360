@@ -418,6 +418,15 @@ export function packageChanges(pkg: PackageData, guide: HostOnboardingData, phot
       guideChangedMeanwhile: !created.has(row.id) && !same(withoutGpx(guideItems.get(row.id)), withoutGpx(before)),
     });
   }
+  const trashedPlaces = pkg.staging.deleted.recommendations?.length ?? 0;
+  const trashedEntries = pkg.staging.deleted.items?.length ?? 0;
+  if (trashedPlaces || trashedEntries) {
+    changes.push({
+      area: "entry",
+      label: `V koš ob prenosu: ${trashedEntries} vnosov nastanitve, ${trashedPlaces} krajev v okolici`,
+      guide: null, package: null, guideChangedMeanwhile: false,
+    });
+  }
   for (const category of pkg.staging.createdCategories) {
     changes.push({
       area: "category", label: `Nova kategorija: ${category.label}`, guide: null,
@@ -467,69 +476,95 @@ export type PackageResetSummary = {
 };
 
 /**
- * Operator "clear form": every package change outside `keep` returns to the
- * guide baseline the package started from. Nothing in the guide is touched,
- * and a later transfer carries no change for the cleared areas.
+ * Operator "Počisti obrazec" (owner decision, Dec 2026): everything outside
+ * `keep` is removed from the package, and rows that exist in the guide are
+ * marked for deletion. The guide itself is untouched until the operator's
+ * transfer, which then moves those entries/places to the trash and clears the
+ * fields; guests see it only after Publish. Kept areas stay exactly as they are.
  */
 export function resetPackage(
   pkg: PackageData,
   keep: ReadonlySet<ResetKeepArea>,
 ): { data: PackageData; removed: PackageResetSummary } {
   const base = pkg.staging.baseline;
-  const changedRows = <T extends { id: string }>(current: T[], baseline: T[]) => {
-    const byId = new Map(baseline.map((row) => [row.id, row]));
-    const currentIds = new Set(current.map((row) => row.id));
-    return current.filter((row) => !same(row, byId.get(row.id))).length +
-      baseline.filter((row) => !currentIds.has(row.id)).length;
-  };
-  const eventIds = new Set([...pkg.events, ...base.events].map((row) => row.id));
-  const keptItemIds = keep.has("events") ? eventIds : new Set<string>();
-  const baseItems = new Map((base.canonicalItems ?? []).map((row) => [row.id, row]));
+  const baseIds = (rows: Array<{ id: string }>) => rows.map((row) => row.id);
+  const keptRows = <K extends "contacts" | "offers" | "events" | "recommendations">(area: K) =>
+    keep.has(area) ? pkg[area] : [];
+  const contacts = keptRows("contacts");
+  const offers = keptRows("offers");
+  const events = keptRows("events");
+  const recommendations = keptRows("recommendations");
+  const keptItemIds = new Set([...contacts, ...offers, ...events, ...recommendations].map((row) => row.id));
+
   const created = new Set(pkg.staging.createdItemIds);
   const items = pkg.canonicalItems ?? [];
+  const keptItems = items.filter((row) => keptItemIds.has(row.id));
+  const droppedItems = items.filter((row) => !keptItemIds.has(row.id));
   const stagedMedia = new Set(pkg.staging.stagedMediaIds);
-  const keptMedia = (pkg.media ?? []).filter((row) => stagedMedia.has(row.id) && row.itemId && keptItemIds.has(row.itemId));
+  const media = pkg.media ?? [];
+  const keptMedia = media.filter((row) => row.itemId && keptItemIds.has(row.itemId));
+  const baseMedia = new Map((base.media ?? []).map((row) => [row.id, row]));
+
+  // houseRulesParking is the body of the first house entry; that entry is
+  // trashed with the other stay entries, so the field itself stays unchanged.
+  const clearedFields = PACKAGE_SCALAR_FIELDS.filter((key) =>
+    key !== "houseRulesParking" && !(key === "accommodationName" && keep.has("accommodationName")) &&
+    (pkg[key] ?? "") !== "");
   const removed: PackageResetSummary = {
-    fields: PACKAGE_SCALAR_FIELDS.filter((key) =>
-      !(key === "accommodationName" && keep.has("accommodationName")) && (pkg[key] ?? "") !== (base[key] ?? "")),
-    contacts: keep.has("contacts") ? 0 : changedRows(pkg.contacts, base.contacts),
-    offers: keep.has("offers") ? 0 : changedRows(pkg.offers, base.offers),
-    events: keep.has("events") ? 0 : changedRows(pkg.events, base.events),
-    recommendations: keep.has("recommendations") ? 0 : changedRows(pkg.recommendations, base.recommendations),
-    entries: items.filter((row) => !created.has(row.id) && !keptItemIds.has(row.id) &&
-      !same(stripGpx(row), stripGpx(baseItems.get(row.id) ?? row))).length,
-    newEntries: items.filter((row) => created.has(row.id)).length,
-    media: (pkg.media ?? []).filter((row) => stagedMedia.has(row.id)).length - keptMedia.length +
-      pkg.staging.deleted.media.length,
-    customCategories: (same(pkg.customCategories, base.customCategories) ? 0 : pkg.customCategories.length) +
+    fields: clearedFields,
+    contacts: pkg.contacts.length - contacts.length,
+    offers: pkg.offers.length - offers.length,
+    events: pkg.events.length - events.length,
+    recommendations: pkg.recommendations.length - recommendations.length,
+    entries: droppedItems.filter((row) => !created.has(row.id) && row.sectionKey === "stay").length,
+    newEntries: droppedItems.filter((row) => created.has(row.id)).length,
+    media: media.length - keptMedia.length,
+    customCategories: (keep.has("recommendations") ? 0 : pkg.customCategories.length) +
       pkg.staging.createdCategories.filter((row) => !(keep.has("offers") && row.sectionKey === "offer")).length,
   };
-  const keptGpx = Object.fromEntries(Object.entries(pkg.staging.gpx).filter(([id]) => keptItemIds.has(id)));
+
+  const guideItemIds = new Set((base.canonicalItems ?? []).map((row) => row.id));
+  const deletedFor = <K extends "contacts" | "offers" | "events">(area: K) => keep.has(area)
+    ? pkg.staging.deleted[area]
+    : baseIds(base[area]);
   const data: PackageData = {
-    ...structuredClone(base),
-    ...(keep.has("accommodationName") ? { accommodationName: pkg.accommodationName } : {}),
-    ...(keep.has("contacts") ? { contacts: pkg.contacts } : {}),
-    ...(keep.has("offers") ? { offers: pkg.offers } : {}),
-    ...(keep.has("recommendations") ? { recommendations: pkg.recommendations } : {}),
-    ...(keep.has("events") ? { events: pkg.events } : {}),
-    canonicalItems: (base.canonicalItems ?? []).map((row) =>
-      keptItemIds.has(row.id) ? items.find((item) => item.id === row.id) ?? row : row),
-    media: [...(base.media ?? []), ...keptMedia],
+    ...pkg,
+    ...Object.fromEntries(clearedFields.map((key) => [key, ""])),
+    houseRulesParking: base.houseRulesParking,
+    contacts,
+    offers,
+    events,
+    recommendations,
+    customCategories: keep.has("recommendations") ? pkg.customCategories : [],
+    canonicalItems: keptItems,
+    media: keptMedia,
     staging: {
-      ...emptyStaging(base),
-      baseline: base,
-      inheritedRoundIds: pkg.staging.inheritedRoundIds,
-      // Kept offers may point at offer categories created in the form.
+      ...pkg.staging,
       createdCategories: keep.has("offers")
         ? pkg.staging.createdCategories.filter((row) => row.sectionKey === "offer")
         : [],
-      stagedMediaIds: keptMedia.map((row) => row.id),
-      gpx: keptGpx,
+      createdItemIds: pkg.staging.createdItemIds.filter((id) => keptItemIds.has(id)),
+      stagedMediaIds: keptMedia.filter((row) => stagedMedia.has(row.id)).map((row) => row.id),
+      gpx: Object.fromEntries(Object.entries(pkg.staging.gpx).filter(([id]) => keptItemIds.has(id))),
       deleted: {
-        contacts: keep.has("contacts") ? pkg.staging.deleted.contacts : [],
-        offers: keep.has("offers") ? pkg.staging.deleted.offers : [],
-        events: keep.has("events") ? pkg.staging.deleted.events : [],
-        media: [],
+        contacts: deletedFor("contacts"),
+        offers: deletedFor("offers"),
+        events: deletedFor("events"),
+        // Media of trashed entries stays with them so restoring from the trash
+        // restores the photos too; only explicit deletions of kept entries remain.
+        media: pkg.staging.deleted.media.filter((id) => {
+          const row = baseMedia.get(id);
+          return !!row?.itemId && keptItemIds.has(row.itemId);
+        }),
+        recommendations: keep.has("recommendations")
+          ? pkg.staging.deleted.recommendations ?? []
+          : [...new Set([...(pkg.staging.deleted.recommendations ?? []), ...baseIds(base.recommendations)])],
+        items: [...new Set([
+          ...(pkg.staging.deleted.items ?? []),
+          ...(base.canonicalItems ?? [])
+            .filter((row) => row.sectionKey === "stay" && !keptItemIds.has(row.id))
+            .map((row) => row.id),
+        ])].filter((id) => guideItemIds.has(id)),
       },
     },
   };

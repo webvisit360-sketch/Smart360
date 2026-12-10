@@ -132,7 +132,16 @@ export type HostOnboardingStaging = {
   /** Entry media uploaded into the package (files stored, no media row yet). */
   stagedMediaIds: string[];
   /** Explicit deletions of rows that exist in the guide. */
-  deleted: { contacts: string[]; offers: string[]; events: string[]; media: string[] };
+  deleted: {
+    contacts: string[];
+    offers: string[];
+    events: string[];
+    media: string[];
+    /** Okolica/services places (guide items) to move to the trash on transfer. */
+    recommendations?: string[];
+    /** Stay entries to move to the trash on transfer (set by the operator reset). */
+    items?: string[];
+  };
   /** GPX routes set (or cleared with null) per entry in the package. */
   gpx: Record<string, GpxRoute | null>;
   /** Earlier untransferred rounds whose package and photos this round carries. */

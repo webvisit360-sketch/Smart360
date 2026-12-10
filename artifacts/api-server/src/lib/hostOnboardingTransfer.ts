@@ -102,6 +102,8 @@ async function missingReferences(tx: Transaction, tenantId: string, pkg: Package
   return missing;
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export type TransferResult =
   | { ok: true; transferId: string; changes: number; recommendationProcessing: RecommendationProcessing }
   | { ok: false; status: number; message: string; missing?: string[] };
@@ -209,6 +211,26 @@ export async function transferHostOnboarding(
     if (pkg.staging.deleted.offers.length) patch.deleteOfferIds = pkg.staging.deleted.offers;
     if (pkg.staging.deleted.events.length) patch.deleteEventIds = pkg.staging.deleted.events;
     await applyCanonicalHostOnboardingPatch(tx, tenantId, patch, { createdItemIds: created });
+
+    // Operator reset: Okolica places and stay entries go to the trash
+    // (restorable with their photos). Rows already gone are skipped.
+    const trashIds = [...new Set([
+      ...(pkg.staging.deleted.recommendations ?? []),
+      ...(pkg.staging.deleted.items ?? []),
+    ])].filter((id) => UUID_PATTERN.test(id));
+    if (trashIds.length) {
+      const owned = (await tx.select({ id: itemsTable.id }).from(itemsTable)
+        .innerJoin(categoriesTable, eq(itemsTable.categoryId, categoriesTable.id))
+        .innerJoin(sectionsTable, eq(categoriesTable.sectionId, sectionsTable.id))
+        .where(and(
+          eq(sectionsTable.tenantId, tenantId),
+          inArray(itemsTable.id, trashIds),
+          isNull(itemsTable.deletedAt),
+        )).for("update")).map((row) => row.id);
+      if (owned.length) {
+        await tx.update(itemsTable).set({ deletedAt: new Date() }).where(inArray(itemsTable.id, owned));
+      }
+    }
 
     const staged = new Set(pkg.staging.stagedMediaIds);
     for (const media of (pkg.media ?? []).filter((row) => staged.has(row.id))) {
