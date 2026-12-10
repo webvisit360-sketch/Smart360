@@ -81,3 +81,4 @@
 - [Operator draft boundary](operator-draft-boundary.md) — ordinary host saves preserve provenance; reviewed self-service publication can clear it; bootstrap once and preserve child trash.
 - [Runtime weather](weather-runtime-boundary.md) — Living Guide only, outside snapshots; process-local cache does not guarantee a shared quota across replicas or restarts.
 - [Permission test fidelity](permission-test-fidelity.md) — use the real central gate, explicit management mode, and await the actual denial response.
+- [Test run scope](test-run-scope.md) — targeted tests for small fixes; full suites only before publish (owner request).
