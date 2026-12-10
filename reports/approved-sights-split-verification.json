@@ -1,8 +1,8 @@
 {
   "status": "PASSED_DEVELOPMENT_COPIES_NOT_PUBLISHED",
   "fixtureTenantIds": {
-    "gril": "e7ef6326-9b4e-4b1d-8e73-57909a0f842b",
-    "menina": "e52bf9b2-40d0-4cce-a7fc-d8bf74eef133"
+    "gril": "ed9b83fa-3b86-43a6-a71c-ea8968440acf",
+    "menina": "1896a7cb-e2bb-4190-920f-eb3d73220e68"
   },
   "approvedLedger": {
     "items": 14,
