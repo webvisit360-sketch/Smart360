@@ -203,9 +203,17 @@ export async function transferHostOnboarding(
     if (!same(pkg.contacts, base.contacts)) patch.contacts = pkg.contacts;
     if (!same(pkg.offers, base.offers)) patch.offers = pkg.offers;
     if (!same(pkg.events, base.events)) patch.events = pkg.events;
-    const items = (pkg.canonicalItems ?? []).filter((row) =>
-      created.has(row.id) || !same(withoutGpx(row), withoutGpx(baseItems.get(row.id)))
-    );
+    // Imported Okolica places are listed in the form as recommendation rows
+    // with the same id: a row the operator removed is not created, and a
+    // renamed row carries its new name.
+    const placeNames = new Map(pkg.recommendations.map((row) => [row.id, row.name.trim()]));
+    const droppedPlaces = new Set((pkg.canonicalItems ?? [])
+      .filter((row) => created.has(row.id) && row.sectionKey !== "stay" && !placeNames.get(row.id))
+      .map((row) => row.id));
+    const items = (pkg.canonicalItems ?? [])
+      .filter((row) => !droppedPlaces.has(row.id))
+      .filter((row) => created.has(row.id) || !same(withoutGpx(row), withoutGpx(baseItems.get(row.id))))
+      .map((row) => created.has(row.id) && row.sectionKey !== "stay" ? { ...row, title: placeNames.get(row.id)! } : row);
     if (items.length) patch.canonicalItems = items;
     if (pkg.staging.deleted.contacts.length) patch.deleteContactIds = pkg.staging.deleted.contacts;
     if (pkg.staging.deleted.offers.length) patch.deleteOfferIds = pkg.staging.deleted.offers;
@@ -233,7 +241,7 @@ export async function transferHostOnboarding(
     }
 
     const staged = new Set(pkg.staging.stagedMediaIds);
-    for (const media of (pkg.media ?? []).filter((row) => staged.has(row.id))) {
+    for (const media of (pkg.media ?? []).filter((row) => staged.has(row.id) && !(row.itemId && droppedPlaces.has(row.itemId)))) {
       await tx.insert(mediaTable).values({
         id: media.id,
         itemId: media.itemId,
@@ -263,6 +271,7 @@ export async function transferHostOnboarding(
     }
 
     for (const [itemId, route] of Object.entries(pkg.staging.gpx)) {
+      if (droppedPlaces.has(itemId)) continue;
       await tx.update(itemsTable).set({ gpxRoute: route }).where(eq(itemsTable.id, itemId));
     }
 

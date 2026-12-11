@@ -14,3 +14,8 @@ description: How the operator material import reads screenshots and cuts photos;
 ## Import agent chat (»Vprašaj agenta«)
 - Rule: gaps and counts are computed server-side (per-entry `manjka` lists + `povzetek` totals); the model only reads them. **Why:** an early version passed raw booleans and the model merged entries ("10 vnosov") and invented counting. **How to apply:** any new "what is missing" dimension goes into the deterministic overview, not the prompt.
 - Rule: chat commands that change the form (so far only clearing) are proposals: the model returns a keep list, the server dry-runs the ordinary reset, and only the operator's confirm click calls the existing write endpoint. **Why:** owner chose "commands with confirmation"; the chat must never write by itself. **How to apply:** new chat actions reuse existing guarded endpoints behind an explicit confirm card.
+
+## Listing crawl (subpages)
+- Rule: a pasted listing URL is crawled one level deep only when a picture-card link group repeats on a probed subpage check (sidebar/menu groups rejected); one shared budget of 30 subpages per import. **Why:** owner asked the agent to copy every tour (photo + GPX) from tourism listing pages like visitmoravsketoplice.com. **How to apply:** new source kinds share the same budget; never recurse deeper.
+- Rule: each described tour becomes a package-created place item whose id equals its recommendation row id; the form row is its only host-visible handle (remove = not created, rename = title). Transfer must not geocode these by name. **Why:** keeps fill-only review semantics without new UI.
+- Sites append technical numbering to titles ("Rotunda-8"); the prompt strips it. Full two-listing import ≈ 4 min, ≈ $0.28.

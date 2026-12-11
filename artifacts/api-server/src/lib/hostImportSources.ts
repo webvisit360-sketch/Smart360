@@ -13,9 +13,11 @@ import { CreatorSourcePolicyError, guardedFetch, readLimitedBytes } from "./crea
  * pages become plain text, page pictures, photographs and GPX tracks that the
  * import agent sorts like any uploaded material.
  *
- * Web pages are fetched only on the operator's explicit request (one page per
- * pasted link plus the PDF/GPX files it links to; no crawling). Every request
- * and redirect hop is restricted to public HTTPS destinations.
+ * Web pages are fetched only on the operator's explicit request: each pasted
+ * link plus the PDF/GPX files it links to. A listing page (e.g. a grid of
+ * bike tours) is followed exactly one level deep into its detail subpages,
+ * each read for its main text, its photograph and its GPX track. Every
+ * request and redirect hop is restricted to public HTTPS destinations.
  */
 
 const run = promisify(execFile);
@@ -57,6 +59,12 @@ const WEB_IMAGE_MAX_BYTES = 12 * 1024 * 1024;
 const WEB_GPX_MAX_BYTES = 5 * 1024 * 1024;
 const WEB_LINKED_PDFS = 3;
 const WEB_LINKED_GPX = 6;
+/** Detail subpages read per import (shared by all pasted links). */
+export const WEB_MAX_SUBPAGES = 30;
+const SUBPAGE_TEXT_MAX_CHARS = 3_500;
+const LISTING_TEXT_MAX_CHARS = 6_000;
+/** Minimum number of detail cards for a page to count as a listing. */
+const LISTING_MIN_CARDS = 3;
 const MIN_PHOTO_WIDTH = 400;
 const MIN_PHOTO_HEIGHT = 260;
 const USER_AGENT = "Mozilla/5.0 (compatible; Smart360Import/1.0; operator request)";
@@ -208,7 +216,27 @@ export function urlsInText(text: string): string[] {
   return found.map((row) => row.replace(/[.,;:!?)\]}»«]+$/, ""));
 }
 
-type Fetched = { body: Buffer; contentType: string; finalUrl: string };
+type Fetched = { body: Buffer; contentType: string; finalUrl: string; filename: string | null };
+
+/** Filename from Content-Disposition (RFC 6266 filename* or filename). */
+function dispositionFilename(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*\s*=\s*([^']*)'[^']*'([^;]+)/i.exec(header);
+  if (star?.[2]) {
+    try {
+      return decodeURIComponent(star[2].trim().replace(/^"|"$/g, ""));
+    } catch {
+      // fall through to the plain parameter
+    }
+  }
+  const plainName = /filename\s*=\s*("([^"]*)"|[^;]+)/i.exec(header);
+  const value = (plainName?.[2] ?? plainName?.[1] ?? "").trim();
+  if (!value) return null;
+  // Servers often send raw UTF-8 bytes in the header; undici exposes them as latin1.
+  const bytes = Buffer.from(value, "latin1");
+  const utf8 = bytes.toString("utf8");
+  return utf8.includes("\uFFFD") ? value : utf8;
+}
 
 async function fetchPublic(url: string, maxBytes: number, accept: string): Promise<Fetched> {
   const result = await guardedFetch(url, { allowedRedirectOrigins: "any-public", accept, userAgent: USER_AGENT });
@@ -222,6 +250,7 @@ async function fetchPublic(url: string, maxBytes: number, accept: string): Promi
       body,
       contentType: result.response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "",
       finalUrl: result.finalUrl,
+      filename: dispositionFilename(result.response.headers.get("content-disposition")),
     };
   } finally {
     result.release();
@@ -254,15 +283,35 @@ const BLOCK = "p,div,li,h1,h2,h3,h4,h5,h6,tr,section,article,header,footer,dt,dd
 const LEGAL_DOCUMENT = /(pogoj|zasebnost|privacy|terms|gdpr|pi[sš]kot|cookie|impressum|agb|datenschutz|privacy-policy|politika|izjava|reklamacij)/i;
 const NOT_A_PHOTO = /(logo|icon|sprite|favicon|avatar|flag|badge|pixel|spacer|loader|placeholder|blank|emoji|payment|social|banner-ad|tripadvisor|booking-logo)/i;
 
-/** Everything a guest-guide writer needs from one HTML page. */
-export function extractWebPage(html: string, pageUrl: string): {
+/** Chrome that never holds a listing's cards: menus, headers, footers, sidebars. */
+const CHROME = "nav, header, footer, aside, [role=navigation], .navbar, .dropdown-menu, .menu, #menu, .breadcrumb";
+/** A link to a downloadable GPX track, whatever its file name or host. */
+const GPX_LINK_TEXT = /\bgpx\b/i;
+
+const sameSite = (a: URL, b: URL) => a.hostname.replace(/^www\./, "") === b.hostname.replace(/^www\./, "");
+
+/** Detail links of one URL pattern (e.g. /si/S/<id>/<slug>) shown as picture cards. */
+export type WebLinkGroup = { pattern: string; urls: string[] };
+
+/**
+ * Everything a guest-guide writer needs from one HTML page.
+ * mainOnly: read only the article around the page's main heading (used for
+ * crawled detail subpages, whose sidebars repeat on every page).
+ */
+export function extractWebPage(html: string, pageUrl: string, options: { mainOnly?: boolean } = {}): {
   text: string;
+  title: string;
   images: Array<{ url: string; hint: string }>;
   pdfs: string[];
   gpx: string[];
+  /** Candidate listing groups, most picture cards first. */
+  linkGroups: WebLinkGroup[];
+  /** Every same-site link on the page (to recognise repeated sidebars). */
+  links: Set<string>;
 } {
   const $ = cheerio.load(html);
   const base = $("base[href]").attr("href");
+  const page = new URL(pageUrl);
   const resolve = (value: string | undefined) => {
     if (!value) return null;
     try {
@@ -275,10 +324,55 @@ export function extractWebPage(html: string, pageUrl: string): {
     }
   };
   const meta = (selector: string) => $(selector).attr("content")?.trim() ?? "";
+  const title = ($("h1").first().text().trim() || meta('meta[property="og:title"]') || $("title").first().text().trim())
+    .replace(/\s+/g, " ").slice(0, 200);
+
+  // Listing detection runs on the whole page, before anything is removed.
+  const links = new Set<string>();
+  const groups = new Map<string, { urls: string[]; cards: Set<string> }>();
+  $("a[href]").each((_, el) => {
+    const anchor = $(el);
+    const href = resolve(anchor.attr("href"));
+    if (!href) return;
+    const url = new URL(href);
+    if (!sameSite(url, page)) return;
+    links.add(url.href);
+    if (url.href === page.href || /\.(pdf|gpx|jpe?g|png|webp|gif|zip|docx?)$/i.test(url.pathname)) return;
+    if (anchor.closest(CHROME).length) return;
+    const segments = url.pathname.split("/").filter(Boolean);
+    if (segments.length < 2) return;
+    const pattern = segments.slice(0, -1).map((part) => /\d/.test(part) ? "#" : part).join("/");
+    // A card: the link holds a picture, or a small block around it does.
+    let card = anchor.find("img").length > 0;
+    let parent = anchor.parent();
+    for (let depth = 0; depth < 4 && !card && parent.length; depth += 1) {
+      if (parent.find("img, [style*='background']").length && parent.find("a[href]").length <= 4) card = true;
+      parent = parent.parent();
+    }
+    const group = groups.get(pattern) ?? { urls: [], cards: new Set<string>() };
+    if (!group.urls.includes(url.href)) group.urls.push(url.href);
+    if (card) group.cards.add(url.href);
+    groups.set(pattern, group);
+  });
+  const linkGroups = [...groups.entries()]
+    .map(([pattern, group]) => ({ pattern, urls: group.urls.filter((url) => group.cards.has(url)) }))
+    .filter((group) => group.urls.length >= LISTING_MIN_CARDS)
+    .sort((a, b) => b.urls.length - a.urls.length);
+
+  // Detail subpage: the article around the main heading, not its sidebars.
+  let root = $("body");
+  if (options.mainOnly) {
+    let node = $("main h1, article h1, h1").first();
+    while (node.length && !node.is("body") && node.text().replace(/\s+/g, " ").trim().length < 600) {
+      node = node.parent();
+    }
+    if (node.length && !node.is("body") && !node.is("html")) root = node;
+  }
+
   const structured = $('script[type="application/ld+json"]').map((_, el) => $(el).text().trim()).get()
     .filter(Boolean).join("\n").replace(/\s+/g, " ").slice(0, 8000);
   const contacts = new Set<string>();
-  $("a[href^='tel:'], a[href^='mailto:']").each((_, el) => {
+  root.find("a[href^='tel:'], a[href^='mailto:']").each((_, el) => {
     contacts.add(decodeURIComponent(($(el).attr("href") ?? "").replace(/^(tel|mailto):/i, "")).split("?")[0]!.trim());
   });
 
@@ -303,14 +397,14 @@ export function extractWebPage(html: string, pageUrl: string): {
     return best?.url;
   };
   addImage(meta('meta[property="og:image"]') || meta('meta[name="twitter:image"]'), meta('meta[property="og:title"]'));
-  $("img, picture source").each((_, el) => {
+  root.find("img, picture source").each((_, el) => {
     const node = $(el);
     const src = largestFromSrcset(node.attr("srcset") ?? node.attr("data-srcset"))
       ?? node.attr("data-src") ?? node.attr("data-lazy-src") ?? node.attr("data-original") ?? node.attr("src");
     const caption = node.closest("figure").find("figcaption").first().text();
     addImage(src, node.attr("alt") || node.attr("title") || caption || "");
   });
-  $("[style*='background']").each((_, el) => {
+  root.find("[style*='background']").each((_, el) => {
     const match = /url\(\s*['"]?([^'")]+)['"]?\s*\)/i.exec($(el).attr("style") ?? "");
     if (match) addImage(match[1], $(el).attr("aria-label") ?? "");
   });
@@ -321,17 +415,18 @@ export function extractWebPage(html: string, pageUrl: string): {
     const url = resolve($(el).attr("href"));
     if (!url) return;
     const path = new URL(url).pathname.toLowerCase();
-    if (path.endsWith(".pdf")) {
+    const label = [$(el).text(), $(el).attr("title") ?? "", $(el).attr("download") ?? ""].join(" ");
+    if (path.endsWith(".gpx") || /gpx/.test(path) || GPX_LINK_TEXT.test(label)) gpx.add(url);
+    else if (path.endsWith(".pdf")) {
       if (!LEGAL_DOCUMENT.test(path) && !LEGAL_DOCUMENT.test($(el).text())) pdfs.add(url);
     }
-    else if (path.endsWith(".gpx")) gpx.add(url);
   });
 
   $("script, style, noscript, svg, iframe, template, canvas, form select").remove();
   $("br").replaceWith("\n");
   $(BLOCK).each((_, el) => { $(el).append("\n"); });
   $("td, th").each((_, el) => { $(el).append(" · "); });
-  const body = $("body").text()
+  const body = root.text()
     .replace(/[ \t\u00a0]+/g, " ")
     .split("\n").map((line) => line.trim()).filter(Boolean)
     // Navigation menus and footers repeat short lines; keep the first one.
@@ -346,7 +441,8 @@ export function extractWebPage(html: string, pageUrl: string): {
     contacts.size ? `Kontaktne povezave: ${[...contacts].join(", ")}` : "",
     structured ? `Strukturirani podatki (JSON-LD): ${structured}` : "",
   ].filter(Boolean).join("\n");
-  return { text: `${head}\n\n${clip(body, WEB_TEXT_MAX_CHARS)}`, images, pdfs: [...pdfs], gpx: [...gpx] };
+  const max = options.mainOnly ? SUBPAGE_TEXT_MAX_CHARS : WEB_TEXT_MAX_CHARS;
+  return { text: `${head}\n\n${clip(body, max)}`, title, images, pdfs: [...pdfs], gpx: [...gpx], linkGroups, links };
 }
 
 async function mapLimit<T, R>(items: T[], limit: number, worker: (item: T, index: number) => Promise<R>): Promise<R[]> {
@@ -367,8 +463,98 @@ const fileName = (url: string, fallback: string) => {
   return (last || fallback).replace(/[\/\\\x00-\x1f\x7f]/g, "_").slice(0, 120);
 };
 
-/** Reads one operator-pasted link: an HTML page, or a PDF/GPX/image file. */
-export async function readWebSource(url: string): Promise<ExpandedSource> {
+/** Subpages still allowed in this import (shared by all pasted links). */
+export type CrawlBudget = { subpages: number };
+export const newCrawlBudget = (): CrawlBudget => ({ subpages: WEB_MAX_SUBPAGES });
+
+type DetailRead = {
+  url: string;
+  title: string;
+  text: string;
+  photo: ImportVisualSource | null;
+  gpx: ImportGpxSource[];
+  skipped: ImportSourceSkip[];
+};
+
+async function fetchHtmlPage(url: string): Promise<{ finalUrl: string; html: string }> {
+  const got = await fetchPublic(url, WEB_HTML_MAX_BYTES, "text/html,application/xhtml+xml");
+  if (!/html|xml/.test(got.contentType)) throw new CreatorSourcePolicyError("not html", "network", url);
+  return { finalUrl: got.finalUrl, html: decodeHtml(got.body, got.contentType) };
+}
+
+async function fetchGpx(gpxUrl: string, origin: string): Promise<ImportGpxSource | ImportSourceSkip> {
+  try {
+    const got = await fetchPublic(gpxUrl, WEB_GPX_MAX_BYTES, "application/gpx+xml,application/xml,*/*;q=0.5");
+    const summary = gpxSummary(got.body);
+    if (!summary) return { what: gpxUrl, reason: "Datoteka GPX ni veljavna." };
+    const name = (got.filename ?? fileName(got.finalUrl, "pot.gpx")).replace(/[\/\\\x00-\x1f\x7f]/g, "_").slice(0, 120);
+    return { name, buffer: got.body, summary, origin };
+  } catch (error) {
+    return { what: gpxUrl, reason: fetchFailure(error) };
+  }
+}
+
+/** One detail subpage of a listing: its article text, main photograph and GPX. */
+async function readDetailPage(url: string, prefetched?: { finalUrl: string; html: string }): Promise<DetailRead> {
+  const page = prefetched ?? await fetchHtmlPage(url);
+  const extracted = extractWebPage(page.html, page.finalUrl, { mainOnly: true });
+  const host = new URL(page.finalUrl).hostname.replace(/^www\./, "");
+  let photo: ImportVisualSource | null = null;
+  for (const image of extracted.images.slice(0, 4)) {
+    try {
+      const got = await fetchPublic(image.url, WEB_IMAGE_MAX_BYTES, "image/avif,image/webp,image/jpeg,image/png,image/*;q=0.8");
+      if (!got.contentType.startsWith("image/") || got.contentType.includes("svg")) continue;
+      if (!await photoSized(got.body)) continue;
+      photo = {
+        name: `${host} — ${fileName(image.url, "slika.jpg")}`,
+        buffer: got.body, mimetype: got.contentType, origin: page.finalUrl,
+        hint: image.hint || extracted.title, role: "web-image",
+      };
+      break;
+    } catch {
+      // try the next picture
+    }
+  }
+  const gpx: ImportGpxSource[] = [];
+  const skipped: ImportSourceSkip[] = [];
+  for (const gpxUrl of extracted.gpx.slice(0, 2)) {
+    const got = await fetchGpx(gpxUrl, page.finalUrl);
+    if ("buffer" in got) gpx.push(got);
+    else skipped.push(got);
+  }
+  return { url: page.finalUrl, title: extracted.title, text: extracted.text, photo, gpx, skipped };
+}
+
+/**
+ * The detail subpages of a listing page, or null for an ordinary page.
+ * Sidebars (news, events) also look like picture-card groups; they repeat on
+ * the detail pages, so one probed subpage tells them apart from the listing.
+ */
+async function findListing(
+  groups: WebLinkGroup[],
+): Promise<{ urls: string[]; probe: { url: string; page: { finalUrl: string; html: string } } | null } | null> {
+  if (!groups.length) return null;
+  const probeUrl = groups[0]!.urls[0]!;
+  let probePage: { finalUrl: string; html: string };
+  try {
+    probePage = await fetchHtmlPage(probeUrl);
+  } catch {
+    return null;
+  }
+  const onProbe = extractWebPage(probePage.html, probePage.finalUrl).links;
+  const listing = groups.find((group) => {
+    const others = group.urls.filter((url) => url !== probeUrl);
+    return others.filter((url) => onProbe.has(url)).length < others.length / 2;
+  });
+  if (!listing) return null;
+  return {
+    urls: listing.urls,
+    probe: listing.urls.includes(probeUrl) ? { url: probeUrl, page: probePage } : null,
+  };
+}
+
+
+export async function readWebSource(url: string, budget: CrawlBudget = newCrawlBudget()): Promise<ExpandedSource> {
   const out = empty();
   const host = new URL(url).hostname.replace(/^www\./, "");
   let page: Fetched;
@@ -402,7 +588,59 @@ export async function readWebSource(url: string): Promise<ExpandedSource> {
     out.skipped.push({ what: url, reason: "Stran je prevelika." });
     return out;
   }
-  const extracted = extractWebPage(decodeHtml(page.body, page.contentType), page.finalUrl);
+  const html = decodeHtml(page.body, page.contentType);
+  const extracted = extractWebPage(html, page.finalUrl);
+  const listing = budget.subpages > 0 ? await findListing(extracted.linkGroups) : null;
+  if (listing) {
+    const allowed = listing.urls.slice(0, budget.subpages);
+    budget.subpages -= allowed.length;
+    for (const skippedUrl of listing.urls.slice(allowed.length)) {
+      out.skipped.push({ what: skippedUrl, reason: `Na en uvoz agent prebere največ ${WEB_MAX_SUBPAGES} podstrani.` });
+    }
+    out.texts.push([
+      `--- Seznam ${page.finalUrl} ---`,
+      `Ta stran je seznam s ${listing.urls.length} podstranmi. Vsaka podstran spodaj (»--- Podstran …«) opisuje en kraj, pot ali ponudbo; uvozi vsako kot svoj vnos z njeno fotografijo in potjo GPX.`,
+      clip(extracted.text, LISTING_TEXT_MAX_CHARS),
+    ].join("\n"));
+    const details = await mapLimit(allowed, 4, async (detailUrl) => {
+      try {
+        return await readDetailPage(detailUrl, listing.probe?.url === detailUrl ? listing.probe.page : undefined);
+      } catch (error) {
+        return { url: detailUrl, error: fetchFailure(error) };
+      }
+    });
+    let photos = 0;
+    let tracks = 0;
+    let read = 0;
+    const usedNames = new Set<string>();
+    for (const detail of details) {
+      if ("error" in detail) {
+        out.skipped.push({ what: detail.url, reason: detail.error });
+        continue;
+      }
+      read += 1;
+      out.texts.push(`--- Podstran ${detail.url} (s seznama ${page.finalUrl}) ---\n${detail.text}`);
+      if (detail.photo) {
+        let name = detail.photo.name;
+        for (let n = 2; usedNames.has(name); n += 1) name = `${detail.photo.name} (${n})`;
+        usedNames.add(name);
+        out.visuals.push({ ...detail.photo, name });
+        photos += 1;
+      }
+      out.gpx.push(...detail.gpx);
+      tracks += detail.gpx.length;
+      out.skipped.push(...detail.skipped);
+    }
+    for (const pdfUrl of extracted.pdfs.slice(0, WEB_LINKED_PDFS)) {
+      out.skipped.push({ what: pdfUrl, reason: "Pri seznamu agent bere podstrani, povezanega PDF-ja ne; po potrebi ga prilepite posebej." });
+    }
+    out.read.unshift({
+      what: page.finalUrl,
+      where: [`seznam: prebranih podstrani ${read} od ${listing.urls.length}`, `fotografij: ${photos}`, tracks ? `poti GPX: ${tracks}` : null]
+        .filter(Boolean).join(" · "),
+    });
+    return out;
+  }
   out.texts.push(`--- Spletna stran ${page.finalUrl} ---\n${extracted.text}`);
 
   // Photographs: fetch more than needed, keep those large enough.
@@ -441,18 +679,11 @@ export async function readWebSource(url: string): Promise<ExpandedSource> {
   }
   let linkedGpx = 0;
   for (const gpxUrl of extracted.gpx.slice(0, WEB_LINKED_GPX)) {
-    try {
-      const got = await fetchPublic(gpxUrl, WEB_GPX_MAX_BYTES, "application/gpx+xml,application/xml,*/*;q=0.5");
-      const summary = gpxSummary(got.body);
-      if (!summary) {
-        out.skipped.push({ what: gpxUrl, reason: "Datoteka GPX ni veljavna." });
-        continue;
-      }
-      out.gpx.push({ name: fileName(got.finalUrl, "pot.gpx"), buffer: got.body, summary, origin: got.finalUrl });
+    const got = await fetchGpx(gpxUrl, page.finalUrl);
+    if ("buffer" in got) {
+      out.gpx.push(got);
       linkedGpx += 1;
-    } catch (error) {
-      out.skipped.push({ what: gpxUrl, reason: fetchFailure(error) });
-    }
+    } else out.skipped.push(got);
   }
   out.read.unshift({
     what: page.finalUrl,

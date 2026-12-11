@@ -17,6 +17,7 @@ import {
   parseImportUrls,
   urlsInText,
   readPdf,
+  newCrawlBudget,
   readWebSource,
   WEB_MAX_URLS,
   type ImportVisualSource,
@@ -43,6 +44,8 @@ import { requireAdmin } from "../lib/adminAuth";
 import {
   currentHostOnboarding,
   createHostOnboardingCategory,
+  addHostPackagePlaces,
+  hostPlaceCategories,
   mutateHostPackage,
   resetHostPackage,
   type PackageMutation,
@@ -1947,7 +1950,8 @@ router.post(
       fail(res, 409, "Oddanega obrazca ni več mogoče spreminjati.");
       return;
     }
-    for (const url of links.urls.slice(0, WEB_MAX_URLS)) mergeSources(sources, await readWebSource(url));
+    const crawl = newCrawlBudget();
+    for (const url of links.urls.slice(0, WEB_MAX_URLS)) mergeSources(sources, await readWebSource(url, crawl));
     skippedFiles.push(...sources.skipped);
     // Extracted visuals join the uploads (uploads first), under one cap.
     for (const visual of sources.visuals) {
@@ -1980,6 +1984,7 @@ router.post(
       data: current.round.draftData,
       contentSections: current.contentSections,
       recommendationCategories: current.categories,
+      placeCategories: await hostPlaceCategories(actor.tenantId),
     };
     // Every picture is shown to the model; screenshots get their photo
     // regions detected and outlined so crops are pixel-exact.
@@ -2055,6 +2060,13 @@ router.post(
         fail(res, 409, saved.kind === "stale"
           ? "Obrazec je bil medtem spremenjen. Osvežite in poskusite znova."
           : "Razvrščenih podatkov ni bilo mogoče shraniti v obrazec.");
+        return;
+      }
+    }
+    if (plan.newPlaces.length) {
+      const added = await addHostPackagePlaces(actor.tenantId, actor.hostUserId, plan.newPlaces);
+      if (!added.ok) {
+        fail(res, added.status, added.message);
         return;
       }
     }

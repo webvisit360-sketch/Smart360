@@ -10,12 +10,13 @@ import {
   itemsTable,
   sectionsTable,
   tenantsTable,
+  type HostOnboardingCanonicalItem,
   type HostOnboardingData,
   type HostOnboardingRecommendationReview,
   type HostOnboardingTargetReview,
 } from "@workspace/db";
 import { suggestCategoryIcon } from "@workspace/category-icons";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
   materializeHostRecommendations,
   getHostOnboardingCategories,
@@ -472,6 +473,57 @@ export async function mutateHostPackage(
   });
 }
 
+/** The tenant's Okolica and services categories (events excluded) for new import entries. */
+export async function hostPlaceCategories(tenantId: string) {
+  const rows = await db.select({
+    id: categoriesTable.id, key: categoriesTable.key, label: categoriesTable.label, sectionKey: sectionsTable.key,
+  }).from(categoriesTable)
+    .innerJoin(sectionsTable, eq(categoriesTable.sectionId, sectionsTable.id))
+    .where(and(
+      eq(sectionsTable.tenantId, tenantId),
+      inArray(sectionsTable.key, ["explore", "services"]),
+      isNull(sectionsTable.deletedAt),
+      isNull(categoriesTable.deletedAt),
+      or(isNull(categoriesTable.key), ne(categoriesTable.key, "events")),
+    ));
+  return rows.map((row) => ({ id: row.id, key: row.key ?? row.id, label: row.label, sectionKey: row.sectionKey }));
+}
+
+/**
+ * Import-only: adds new Okolica entries (with a pre-allocated guide id) to the
+ * package. Each also gets a recommendation row with the same id, so the form
+ * lists it and the transfer creates exactly this entry.
+ */
+export function addHostPackagePlaces(tenantId: string, hostUserId: string | null, places: Array<{
+  item: HostOnboardingCanonicalItem;
+  recommendation: HostOnboardingData["recommendations"][number];
+}>): Promise<PackageMutation> {
+  return mutateHostPackage(tenantId, hostUserId, async (pkg, tx) => {
+    const categoryIds = [...new Set(places.map(({ item }) => item.categoryId))];
+    const valid = new Set((await tx.select({ id: categoriesTable.id }).from(categoriesTable)
+      .innerJoin(sectionsTable, eq(categoriesTable.sectionId, sectionsTable.id))
+      .where(and(
+        eq(sectionsTable.tenantId, tenantId),
+        inArray(categoriesTable.id, categoryIds),
+        inArray(sectionsTable.key, ["explore", "services"]),
+        isNull(sectionsTable.deletedAt),
+        isNull(categoriesTable.deletedAt),
+      ))).map((row) => row.id));
+    if (places.some(({ item }) => !valid.has(item.categoryId))) {
+      return { ok: false, status: 409, message: "Kategorija v Okolici se je medtem spremenila. Poskusite znova." };
+    }
+    return {
+      ok: true,
+      data: {
+        ...pkg,
+        canonicalItems: [...(pkg.canonicalItems ?? []), ...places.map(({ item }) => ({ ...item, gpxRoute: null }))],
+        recommendations: [...pkg.recommendations, ...places.map(({ recommendation }) => recommendation)],
+        staging: { ...pkg.staging, createdItemIds: [...pkg.staging.createdItemIds, ...places.map(({ item }) => item.id)] },
+      },
+    };
+  });
+}
+
 export type ResetHostPackageResult =
   | { ok: true; removed: PackageResetSummary & { photos: number }; photoPaths: string[] }
   | { ok: false; status: number; message: string };
@@ -890,7 +942,7 @@ async function mapSubmission(
     .innerJoin(sectionsTable, eq(categoriesTable.sectionId, sectionsTable.id))
     .where(and(
       eq(sectionsTable.tenantId, tenantId),
-      eq(sectionsTable.key, "explore"),
+      inArray(sectionsTable.key, ["explore", "services"]),
       isNull(sectionsTable.deletedAt),
       isNull(itemsTable.deletedAt),
       isNull(categoriesTable.deletedAt),
@@ -910,14 +962,29 @@ async function mapSubmission(
       }
     }
   }
+  // Places the material import created as full entries already exist in the
+  // guide after the transfer (same id); they are not geocoded as name hints.
+  const packageCreated = new Set(data.staging?.createdItemIds ?? []);
+  const imported = data.recommendations.filter((row) => packageCreated.has(row.id) && canonicalById.has(row.id));
   const recommendations = data.recommendations
+    .filter((row) => !imported.includes(row))
     .map((row) => ({ categoryKey: clean(row.categoryId), name: clean(row.name) }))
     .filter((row) => row.name);
   const created = await materializeHostRecommendations(tx, {
     tenantId,
     recommendations,
   }, dependencies);
-  const recommendationReview: HostOnboardingRecommendationReview[] = created;
+  const recommendationReview: HostOnboardingRecommendationReview[] = [
+    ...created,
+    ...imported.map((row) => ({
+      categoryKey: canonicalById.get(row.id)!.categoryKey ?? clean(row.categoryId),
+      name: clean(row.name),
+      proposalId: null,
+      itemId: row.id,
+      materializationStatus: "created_without_coordinates" as const,
+      provenance: HOST_ONBOARDING_PROVENANCE,
+    })),
+  ];
   for (const customCategory of data.customCategories) {
     const categoryName = clean(customCategory.name);
     if (!categoryName) continue;

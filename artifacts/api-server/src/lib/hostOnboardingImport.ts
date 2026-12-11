@@ -27,6 +27,8 @@ export type HostImportModelOutput = {
   recommendations: Array<{ categoryKey: string; name: string }>;
   entryTexts: Array<{ itemId: string; body: string }>;
   newEntries: Array<{ ref: string; categoryId: string; title: string; body: string }>;
+  /** New Okolica entries with text (tours, trails, sights from crawled subpages). */
+  newPlaces?: Array<{ ref: string; categoryKey: string; title: string; body: string; difficulty: string; duration: string }>;
   images: Array<{
     filename: string;
     /** photo: use as is; screenshot: read + cut photos out; other: read only. */
@@ -93,6 +95,7 @@ export const HOST_IMPORT_SCHEMA = obj({
   recommendations: arr(obj({ categoryKey: str, name: str })),
   entryTexts: arr(obj({ itemId: str, body: str })),
   newEntries: arr(obj({ ref: str, categoryId: str, title: str, body: str })),
+  newPlaces: arr(obj({ ref: str, categoryKey: str, title: str, body: str, difficulty: str, duration: str })),
   images: arr(obj({
     filename: str,
     kind: { type: "string", enum: ["photo", "screenshot", "other"] },
@@ -121,6 +124,8 @@ export type HostImportContext = {
   data: HostOnboardingData;
   contentSections: Section[];
   recommendationCategories: Array<{ key: string; label: string }>;
+  /** The tenant's Okolica/services categories that can receive new entries. */
+  placeCategories?: Array<{ id: string; key: string; label: string; sectionKey: string }>;
 };
 
 const plain = (html: string) =>
@@ -146,6 +151,7 @@ export function buildHostImportPrompt(
     offerCategories: context.contentSections.filter((s) => s.key === "offer")
       .flatMap((s) => s.categories.map((c) => ({ categoryId: c.id, label: c.label }))),
     recommendationCategories: context.recommendationCategories,
+    placeCategories: (context.placeCategories ?? []).map((c) => ({ key: c.key, label: c.label })),
     stayEntries: stayItems.map((row) => ({
       itemId: row.id,
       categoryKey: row.categoryKey,
@@ -170,15 +176,16 @@ export function buildHostImportPrompt(
     "fields: fill a value only if the material states it; otherwise return an empty string. Times are HH:MM (24h). website must be a full https:// URL. houseRulesParking holds house rules and parking instructions as plain text paragraphs separated by blank lines.",
     "contacts: people/phone numbers guests should call about the accommodation itself (event contacts belong in that event's description). offers: things the host sells or rents, with price text exactly as written, categoryId from offerCategories (use the best match; empty string if none fits).",
     "events: everything happening on dates (markets, concerts, fairs, exhibitions, New Year's Eve...). One event per distinct happening; date YYYY-MM-DD = its first (or next) date, time HH:MM = its start or empty. description: plain-text guest details taken from the material: all further dates and opening times, date ranges (e.g. 'Na ogled od 11. 12. 2026 do 5. 1. 2027'), end time (also after midnight), performers, location, price, and contact people/phones for that event. Extra dates, intervals or contacts of an event that is already in the current form state go into a new events row with exactly the same name and date as the existing one; its description is added to the existing details, so include only details that are not already in that event's description. Never put event information into unplaced.",
-    "recommendations: places nearby the host recommends (restaurants, beaches, trips, shops...), categoryKey from recommendationCategories, name only.",
+    "recommendations: places nearby the host recommends (restaurants, beaches, trips, shops...), categoryKey from recommendationCategories, name only, when the material says nothing more about them.",
+    "newPlaces: a nearby place, tour or trail that the material DESCRIBES (typically each '--- Podstran ...' of a listing: a bike tour, hiking trail, sight, museum...). One row per subpage/subject; never merge several tours into one row and never skip one. ref = short unique id you choose (e.g. p1); categoryKey from placeCategories (bike tours → the cycling category, hiking/walking trails → the hiking category, otherwise the best match); title = its proper name as on the page, proofread, without a site's technical numbering suffix (e.g. 'Rotunda-8' → 'Rotunda'; keep a number that is part of the real name such as 'EuroVelo 13'); body = plain-text guest description from the material in paragraphs separated by blank lines: route (e.g. 'Moravske Toplice – Noršinci – Martjanci'), length, elevation gain, surface, what to see, suitability, marking; difficulty = difficulty as written (e.g. 'lahka (T1)') or empty; duration = time as written or empty. Never write the road distance from the accommodation. A place in newPlaces is not also listed in recommendations.",
     "entryTexts: text for an EXISTING stay entry (itemId from stayEntries) that has hasText=false and whose topic matches the material. Plain text, paragraphs separated by blank lines.",
     "newEntries: house information that matches a stayCategory but no existing entry; ref is a short unique id you choose (e.g. n1), categoryId from stayCategories.",
     "You see every uploaded image after its [Slika] header (videos are listed by filename only). Read them like a person: screenshots of web pages, booking listings, social posts, chats, flyers, menus, price lists and PDF pages are material exactly like pasted text, so sort everything they say into fields, contacts, offers, events, recommendations and entries.",
     "images: one row for EVERY uploaded file (filename exactly as in the header). kind: \"photo\" = a real photograph (or a video) to use as it is; \"screenshot\" = a screen capture or scanned page; \"other\" = logo, map, icon, document without a usable photograph.",
-    "Image targets: an itemId from stayEntries, offerEntries, eventEntries or placeEntries, or a ref from newEntries, matching what the picture SHOWS (use the filename and the surrounding text of a screenshot as hints); \"accommodation\" for general photos of the host's own accommodation (exterior, rooms, pool, garden, view) when no entry fits better; empty string when nothing fits (also for places that exist only as new recommendations).",
+    "Image targets: an itemId from stayEntries, offerEntries, eventEntries or placeEntries, or a ref from newEntries or newPlaces (the photo of a subpage belongs to the newPlaces row made from that subpage: compare its 'vir' URL), matching what the picture SHOWS (use the filename and the surrounding text of a screenshot as hints); \"accommodation\" for general photos of the host's own accommodation (exterior, rooms, pool, garden, view) when no entry fits better; empty string when nothing fits (also for places that exist only as new recommendations).",
     "For kind photo: target = where the whole photo belongs, crops = []. For kind screenshot/other: target = \"\" and crops lists every real photograph inside it that belongs to an entry: candidate = the id of the magenta outlined region (c1, c2, ...) when that region is exactly the photo, otherwise \"\" and give the photo's box x0,y0,x1,y1 in per-mille (0-1000) of the image width and height; never crop maps, logos, icons, buttons, ads, text or user avatars. reason: one short Slovenian sentence.",
     "PDF pictures: '<pdf> — fotografija N' are the photographs embedded in that PDF at full quality; prefer them and never also crop the same photograph from its '<pdf> — stran N' page picture (pages are kind screenshot; crop from a page only a photograph that is not given separately). Pictures named '<domain> — <file>' come from a web page (its URL and alt text are in the header); treat them as kind photo and target them only when they clearly show the entry's subject, otherwise leave the target empty.",
-    "gpx: one row for EVERY file in gpx_files. target = itemId from placeEntries (a route, trail, bike or hike entry, ideally one with hasGpx=false whose title matches the track name, start point or the text that links to it), or empty string when no entry fits; activity = cycling, hiking or running from the material (empty if unknown and no target).",
+    "gpx: one row for EVERY file in gpx_files. target = itemId from placeEntries (a route, trail, bike or hike entry, ideally one with hasGpx=false whose title matches the track name, start point or the text that links to it) or a ref from newPlaces (a track whose 'vir' is a subpage belongs to the newPlaces row of that subpage), or empty string when no entry fits; activity = cycling, hiking or running from the material (empty if unknown and no target).",
     "Never drop material silently. A field shown as \"(izpolnjeno)\" or a stay entry with hasText=true is NOT a reason to leave material out: still return the material's (proofread) value in fields or entryTexts. The server keeps the existing value and lists yours in the report as not overwritten, so the operator sees it.",
     "unplaced: any other material you could not place, with a short Slovenian reason.",
     "Place each piece of information exactly once: if it matches an existing stay entry (e.g. parking), put it in entryTexts or newEntries, not also in houseRulesParking.",
@@ -219,6 +226,12 @@ export type HostImportPlan = {
   screenshots: Array<{ filename: string; crops: number }>;
   gpx: Array<{ filename: string; itemId: string; activity: "cycling" | "hiking" | "running"; where: string }>;
   unassignedImages: HostImportSkip[];
+  /**
+   * New Okolica entries. They are added to the package by the import itself
+   * (ordinary form saves cannot create them), each with a matching
+   * recommendation row of the same id so the form lists it.
+   */
+  newPlaces: Array<{ item: HostOnboardingCanonicalItem; recommendation: HostOnboardingData["recommendations"][number] }>;
 };
 
 const norm = (value: string) => value.normalize("NFKC").trim().toLocaleLowerCase("sl");
@@ -437,6 +450,49 @@ export function planHostImport(
   }
   if (canonical.length) patch.canonicalItems = canonical;
 
+  const placeCategories = new Map((context.placeCategories ?? []).map((c) => [c.key, c]));
+  const newPlaces: HostImportPlan["newPlaces"] = [];
+  const placeByRef = new Map<string, HostOnboardingCanonicalItem>();
+  const takenPlaces = new Set([
+    ...(d.canonicalItems ?? []).map((row) => `${row.categoryKey ?? ""}|${norm(row.title)}`),
+    ...d.recommendations.map((row) => `${row.categoryId}|${norm(row.name)}`),
+  ]);
+  for (const row of out.newPlaces ?? []) {
+    const title = row.title.trim().slice(0, 200);
+    if (!title) continue;
+    const category = placeCategories.get(row.categoryKey);
+    if (!category) {
+      skipped.push({ what: title, reason: "Vodnik nima ustrezne kategorije v Okolici." });
+      continue;
+    }
+    if (takenPlaces.has(`${category.key}|${norm(title)}`)) {
+      skipped.push({ what: title, reason: `Vnos s tem imenom v »${category.label}« že obstaja; uvoz ga ne podvoji.` });
+      continue;
+    }
+    takenPlaces.add(`${category.key}|${norm(title)}`);
+    const item: HostOnboardingCanonicalItem = {
+      ...newEntry(randomUUID(), { id: category.id, key: category.key, label: category.label }, title, paragraphsToHtml(row.body.trim().slice(0, 6000))),
+      sectionKey: category.sectionKey,
+      difficulty: row.difficulty.trim().slice(0, 120),
+      duration: row.duration.trim().slice(0, 120),
+    };
+    placeByRef.set(row.ref, item);
+    newPlaces.push({ item, recommendation: { id: item.id, categoryId: category.key, name: title } });
+    placed.push({ what: title, where: `Nov vnos v Okolici → ${category.label}` });
+  }
+  if (newPlaces.length && patch.recommendations) {
+    // A described place replaces the same name-only recommendation.
+    const described = new Set(newPlaces.map(({ recommendation }) => `${recommendation.categoryId}|${norm(recommendation.name)}`));
+    const kept = patch.recommendations.filter((row, index) =>
+      index < d.recommendations.length || !described.has(`${row.categoryId}|${norm(row.name)}`));
+    const dropped = new Set(patch.recommendations.filter((row) => !kept.includes(row)).map((row) => row.name));
+    if (kept.length > d.recommendations.length) patch.recommendations = kept;
+    else delete patch.recommendations;
+    for (let index = placed.length - 1; index >= 0; index -= 1) {
+      if (placed[index]!.where.startsWith("Priporočila → ") && dropped.has(placed[index]!.what)) placed.splice(index, 1);
+    }
+  }
+
   const categoryLabels = new Map(context.contentSections.flatMap((s) => s.categories.map((c) => [c.id, c.label] as const)));
   const entryName = (item: HostOnboardingCanonicalItem) =>
     item.title.trim() || `${categoryLabels.get(item.categoryId) ?? "vnos"} (brez naslova)`;
@@ -452,6 +508,8 @@ export function planHostImport(
     if (item) return { itemId: item.id, newTitle: null, general: false, where: `Vnos »${entryName(item)}«` };
     const newTitle = newByRef.get(target);
     if (newTitle) return { itemId: null, newTitle, general: false, where: `Nov vnos »${newTitle}«` };
+    const place = placeByRef.get(target);
+    if (place) return { itemId: place.id, newTitle: null, general: false, where: `Nov vnos »${place.title}«` };
     return null;
   };
   for (const filename of imageNames) {
@@ -492,7 +550,7 @@ export function planHostImport(
   const gpxTaken = new Set<string>();
   for (const filename of gpxNames) {
     const proposal = gpxProposals.get(filename);
-    const item = proposal ? items.get(proposal.target) : undefined;
+    const item = proposal ? items.get(proposal.target) ?? placeByRef.get(proposal.target) : undefined;
     if (!proposal || !item) {
       unassignedImages.push({ what: filename, reason: proposal?.reason || "Pot GPX ne ustreza nobenemu vnosu." });
       continue;
@@ -511,7 +569,7 @@ export function planHostImport(
   for (const row of out.unplaced ?? []) {
     if (row.excerpt.trim()) skipped.push({ what: row.excerpt.trim().slice(0, 120), reason: row.reason });
   }
-  return { patch, placed, skipped, images, unassignedImages, screenshots, gpx };
+  return { patch, placed, skipped, images, unassignedImages, screenshots, gpx, newPlaces };
 }
 
 function newEntry(id: string, category: Category, title: string, body: string): HostOnboardingCanonicalItem {

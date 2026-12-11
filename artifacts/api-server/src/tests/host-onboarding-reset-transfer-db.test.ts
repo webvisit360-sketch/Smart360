@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { db, itemsTable, mediaTable, tenantsTable } from "@workspace/db";
+import { db, hostOnboardingRoundsTable, itemsTable, mediaTable, tenantsTable } from "@workspace/db";
 import { eq, inArray } from "drizzle-orm";
 import { ensureRowLevelSecurity } from "../lib/rls";
-import { currentHostOnboarding, resetHostPackage, submitHostOnboarding } from "../lib/hostOnboarding";
+import {
+  addHostPackagePlaces,
+  currentHostOnboarding,
+  hostPlaceCategories,
+  resetHostPackage,
+  saveHostOnboarding,
+  submitHostOnboarding,
+} from "../lib/hostOnboarding";
+import { planHostImport } from "../lib/hostOnboardingImport";
 import { transferHostOnboarding } from "../lib/hostOnboardingTransfer";
 import { _setHostOnboardingDeliveryOverride } from "../lib/hostOnboardingEmail";
 import {
@@ -69,4 +77,76 @@ test("operator reset: cleared guide rows go to the trash on transfer, kept event
   assert.equal(tenant!.name, opened.round.draftData.accommodationName);
   assert.equal(tenant!.wifiSsid ?? "", "");
   assert.equal(tenant!.hasUnpublishedChanges, true, "guests see nothing until Publish");
+});
+
+test("imported Okolica places: transfer creates kept ones in their category, skips removed ones, never geocodes", async (context) => {
+  assert.notEqual(process.env.NODE_ENV, "production");
+  if (!process.env.DATABASE_URL) {
+    context.skip("development database is unavailable");
+    return;
+  }
+  await ensureRowLevelSecurity();
+  _setHostOnboardingDeliveryOverride(async () => ({ ok: true, providerMessageId: "test" }) as never);
+  const fixture = await createCanonicalOnboardingFixture();
+  context.after(async () => {
+    _setHostOnboardingDeliveryOverride(null);
+    await cleanupCanonicalOnboardingFixture(fixture);
+  });
+  const opened = await currentHostOnboarding(fixture.tenantId, fixture.hostUserId);
+  assert.ok(opened);
+  const placeCategories = await hostPlaceCategories(fixture.tenantId);
+  assert.ok(placeCategories.some((row) => row.key === "shops"));
+  assert.ok(!placeCategories.some((row) => row.key === "events"));
+  const plan = planHostImport({
+    data: opened.round.draftData, contentSections: [], recommendationCategories: [], placeCategories,
+  }, {
+    fields: {
+      accommodationName: "", address: "", guestPhone: "", guestEmail: "", website: "",
+      checkInFrom: "", checkOutUntil: "", wifiName: "", wifiPassword: "", houseRulesParking: "",
+    },
+    contacts: [], offers: [], events: [], recommendations: [], entryTexts: [], newEntries: [], images: [], unplaced: [],
+    newPlaces: [
+      { ref: "p1", categoryKey: "shops", title: "K štrkon na obisk", body: "Dolžina 8 km.", difficulty: "lahka", duration: "1 h" },
+      { ref: "p2", categoryKey: "shops", title: "Odstranjena tura", body: "x", difficulty: "", duration: "" },
+    ],
+  }, []);
+  assert.equal(plan.newPlaces.length, 2);
+  const added = await addHostPackagePlaces(fixture.tenantId, fixture.hostUserId, plan.newPlaces);
+  assert.equal(added.ok, true, JSON.stringify(added));
+  const [kept, removed] = plan.newPlaces.map(({ item }) => item.id);
+
+  // The operator removes one row and renames the other in the form.
+  const withPlaces = await currentHostOnboarding(fixture.tenantId, fixture.hostUserId);
+  const recommendations = withPlaces!.round.draftData.recommendations
+    .filter((row) => row.id !== removed)
+    .map((row) => row.id === kept ? { ...row, name: "K štrkon na obisk (K štorkljam)" } : row);
+  const saved = await saveHostOnboarding(fixture.tenantId, fixture.hostUserId, withPlaces!.round.revision, { recommendations });
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  const ready = await currentHostOnboarding(fixture.tenantId, fixture.hostUserId);
+  const submitted = await submitHostOnboarding(
+    fixture.tenantId, fixture.hostUserId, ready!.round.round, ready!.round.revision,
+    ready!.round.draftData, ready!.canonicalRevision,
+  );
+  assert.equal(submitted.ok, true, JSON.stringify(submitted));
+  const searches: string[] = [];
+  const transfer = await transferHostOnboarding(fixture.tenantId, ready!.round.id, {
+    search: async (...args: unknown[]) => {
+      searches.push(JSON.stringify(args));
+      return [];
+    },
+    route: async () => ({ distanceMeters: 0, durationMinutes: 0 }),
+  });
+  assert.equal(transfer.ok, true, JSON.stringify(transfer));
+  const rows = await db.select().from(itemsTable).where(inArray(itemsTable.id, [kept!, removed!]));
+  assert.equal(rows.length, 1, "removed place is not created");
+  assert.equal(rows[0]!.id, kept);
+  assert.equal(rows[0]!.categoryId, fixture.categoryIds["shops"]);
+  assert.equal(rows[0]!.title, "K štrkon na obisk (K štorkljam)");
+  assert.equal(rows[0]!.body, "<p>Dolžina 8 km.</p>");
+  assert.equal(rows[0]!.difficulty, "lahka");
+  assert.equal(rows[0]!.distance, null);
+  assert.ok(!searches.some((row) => /štrkon/i.test(row)), `imported places are not geocoded as name hints: ${searches.join(" | ")}`);
+  const [round] = await db.select().from(hostOnboardingRoundsTable).where(eq(hostOnboardingRoundsTable.id, ready!.round.id));
+  const review = (round!.recommendationReview ?? []) as Array<{ itemId: string | null; name: string }>;
+  assert.ok(review.some((row) => row.itemId === kept && row.name === "K štrkon na obisk (K štorkljam)"), JSON.stringify({ review, processing: (transfer as { recommendationProcessing?: unknown }).recommendationProcessing }));
 });

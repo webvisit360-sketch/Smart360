@@ -454,13 +454,17 @@ async function applyCanonicalItems(
         .where(and(
           eq(categoriesTable.id, row.categoryId),
           eq(sectionsTable.tenantId, tenantId),
-          eq(sectionsTable.key, "stay"),
+          // Package-created entries may also be new Okolica places (material
+          // import); ordinary form rows stay house content.
+          created
+            ? inArray(sectionsTable.key, ["stay", "explore", "services"])
+            : eq(sectionsTable.key, "stay"),
           isNull(sectionsTable.deletedAt),
           isNull(categoriesTable.deletedAt),
         )).limit(1);
       if (
         !target ||
-        row.sectionKey !== "stay" ||
+        row.sectionKey !== target.sectionKey ||
         (row.categoryKey ?? null) !== (target.categoryKey ?? target.categoryId)
       ) {
         throw new Error("Nova vsebina ne pripada kategoriji nastanitve.");

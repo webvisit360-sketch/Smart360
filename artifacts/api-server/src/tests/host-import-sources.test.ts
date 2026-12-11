@@ -157,3 +157,79 @@ test("links pasted into the text box are found without trailing punctuation", ()
   );
   assert.deepEqual(urlsInText("brez povezav"), []);
 });
+
+test("web listing: picture-card detail links found, menus ignored; subpage reads only its article", () => {
+  const card = (id: number, name: string) =>
+    `<div class="card"><a href="/si/S/${id}/${name}"><img src="/pics/${name}_thumb.jpg" alt="${name}"></a><h3>${name}</h3><a href="/si/S/${id}/${name}">več</a></div>`;
+  const listing = extractWebPage(`<html><body>
+    <nav><a href="/si/vsebina/1/A"><img src="/m1.jpg"></a><a href="/si/vsebina/2/B"><img src="/m2.jpg"></a><a href="/si/vsebina/3/C"><img src="/m3.jpg"></a></nav>
+    <section id="List">${card(158, "Strkon")}${card(159, "Golobica")}${card(160, "Prvak")}</section>
+    <a href="/si/novice/1/x">novica</a>
+  </body></html>`, "https://www.visitmoravsketoplice.com/si/vsebina/522/Kolesarske-poti");
+  assert.deepEqual(listing.linkGroups, [{
+    pattern: "si/S/#",
+    urls: [
+      "https://www.visitmoravsketoplice.com/si/S/158/Strkon",
+      "https://www.visitmoravsketoplice.com/si/S/159/Golobica",
+      "https://www.visitmoravsketoplice.com/si/S/160/Prvak",
+    ],
+  }]);
+
+  const long = "Spoznajte življenje na pomurski ravnici ter prostrana, skrbno obdelana polja. ".repeat(10);
+  const detail = extractWebPage(`<html><head><meta property="og:image" content="/pics/providers/Strkon.jpg"></head><body>
+    <aside><img src="/pics/novica.jpg" alt="Novica"><p>Božična tržnica v centru</p></aside>
+    <div class="post"><img src="/pics/providers/Strkon.jpg" alt="K štrkon na obisk"><h1>K štrkon na obisk-2</h1>
+      <p>Dolžina: 8 km</p><p>${long}</p>
+      <p><a href="https://maps.netmedia.si/mapsi-route/gpx-download/de714295">Prenesi GPX</a></p></div>
+  </body></html>`, "https://www.visitmoravsketoplice.com/si/S/158/Strkon", { mainOnly: true });
+  assert.equal(detail.title, "K štrkon na obisk-2");
+  assert.match(detail.text, /Dolžina: 8 km/);
+  assert.doesNotMatch(detail.text, /Božična tržnica/);
+  assert.deepEqual(detail.images.map((row) => row.url), ["https://www.visitmoravsketoplice.com/pics/providers/Strkon.jpg"]);
+  assert.deepEqual(detail.gpx, ["https://maps.netmedia.si/mapsi-route/gpx-download/de714295"]);
+});
+
+test("plan: described tours become new Okolica entries with their photo and GPX", () => {
+  const bike = { id: "cat-bike", key: "bike", label: "Kolesarjenje", sectionKey: "explore" };
+  const context = {
+    data: {
+      accommodationName: "", address: "", guestPhone: "", guestEmail: "", website: "",
+      checkInFrom: "", checkOutUntil: "", wifiName: "", wifiPassword: "", houseRulesParking: "",
+      contacts: [], offers: [], events: [], customCategories: [],
+      recommendations: [{ id: "r1", categoryId: "bike", name: "Rotunda-8" }],
+      canonicalItems: [],
+    } as unknown as HostOnboardingData,
+    contentSections: [],
+    recommendationCategories: [{ key: "bike", label: "Kolesarjenje" }],
+    placeCategories: [bike],
+  };
+  const out: HostImportModelOutput = {
+    fields: {
+      accommodationName: "", address: "", guestPhone: "", guestEmail: "", website: "",
+      checkInFrom: "", checkOutUntil: "", wifiName: "", wifiPassword: "", houseRulesParking: "",
+    },
+    contacts: [], offers: [], events: [], entryTexts: [], newEntries: [], unplaced: [],
+    recommendations: [{ categoryKey: "bike", name: "K štrkon na obisk-2" }, { categoryKey: "bike", name: "Gostilna" }],
+    newPlaces: [
+      { ref: "p1", categoryKey: "bike", title: "K štrkon na obisk-2", body: "Dolžina 8 km.\n\nPrimerna za družine.", difficulty: "lahka (T1)", duration: "" },
+      { ref: "p2", categoryKey: "bike", title: "Rotunda-8", body: "x", difficulty: "", duration: "" },
+      { ref: "p3", categoryKey: "sup", title: "Sup", body: "x", difficulty: "", duration: "" },
+    ],
+    images: [{ filename: "strkon.jpg", kind: "photo", target: "p1", reason: "Podstran." }],
+    gpx: [{ filename: "K štrkon na obisk.gpx", target: "p1", activity: "cycling", reason: "Vir je podstran." }],
+  };
+  const plan = planHostImport(context, out, ["strkon.jpg"], {}, new Set(), ["K štrkon na obisk.gpx"]);
+  assert.equal(plan.newPlaces.length, 1);
+  const place = plan.newPlaces[0]!;
+  assert.equal(place.item.sectionKey, "explore");
+  assert.equal(place.item.categoryId, "cat-bike");
+  assert.equal(place.item.difficulty, "lahka (T1)");
+  assert.equal(place.item.distance, "");
+  assert.equal(place.item.body, "<p>Dolžina 8 km.</p><p>Primerna za družine.</p>");
+  assert.deepEqual(place.recommendation, { id: place.item.id, categoryId: "bike", name: "K štrkon na obisk-2" });
+  // The same name as a plain recommendation is dropped; other names stay.
+  assert.deepEqual(plan.patch.recommendations?.map((row) => row.name), ["Rotunda-8", "Gostilna"]);
+  assert.deepEqual(plan.images.map((row) => row.itemId), [place.item.id]);
+  assert.deepEqual(plan.gpx.map((row) => row.itemId), [place.item.id]);
+  assert.deepEqual(plan.skipped.map((row) => row.what), ["Rotunda-8", "Sup"]);
+});

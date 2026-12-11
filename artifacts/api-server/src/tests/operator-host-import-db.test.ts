@@ -59,7 +59,10 @@ test("operator opens a form without a host account and imports material into the
       offerCategories: Array<{ categoryId: string }>;
       recommendationCategories: Array<{ key: string }>;
       stayEntries: Array<{ itemId: string; hasText: boolean; categoryKey: string }>;
+      placeCategories: Array<{ key: string }>;
     };
+    assert.ok(state.placeCategories.some((row) => row.key === "shops"));
+    assert.ok(!state.placeCategories.some((row) => row.key === "events"), "events are never a place category");
     assert.match(user, /Wi-Fi omrežje TestNet/);
     const empty = state.stayEntries.find((row) => !row.hasText);
     const filled = state.stayEntries.find((row) => row.hasText);
@@ -82,8 +85,10 @@ test("operator opens a form without a host account and imports material into the
         ...(filled ? [{ itemId: filled.itemId, body: "Ne sme prepisati." }] : []),
       ],
       newEntries: [{ ref: "n1", categoryId: state.stayCategories[0]!.categoryId, title: "Uvožen vnos", body: "Opis <b>vnosa</b>." }],
+      newPlaces: [{ ref: "p1", categoryKey: "shops", title: "Tržnica na trgu", body: "Ob sobotah.\n\nLokalni pridelki.", difficulty: "", duration: "2 h" }],
       images: [
         { filename: "Uvožen vnos.jpg", target: "n1", reason: "Ime ustreza." },
+        { filename: "Tržnica.jpg", target: "p1", reason: "Fotografija s podstrani." },
         { filename: "neznano.jpg", target: "", reason: "Ne ustreza nobenemu vnosu." },
       ],
       unplaced: [{ excerpt: "Zgodba o dedku", reason: "Ni ustreznega polja." }],
@@ -130,6 +135,7 @@ test("operator opens a form without a host account and imports material into the
   body.append("text", "Wi-Fi omrežje TestNet, geslo geslo123. Odjava do 10:00.");
   body.append("images", new Blob([jpeg], { type: "image/jpeg" }), "Uvožen vnos.jpg");
   body.append("images", new Blob([jpeg], { type: "image/jpeg" }), "neznano.jpg");
+  body.append("images", new Blob([jpeg], { type: "image/jpeg" }), "Tržnica.jpg");
   body.append("texts", new Blob(["%PDF"], { type: "application/pdf" }), "ponudba.pdf");
   const imported = await fetch(`${form}/import`, { method: "POST", headers: { cookie: owner }, body });
   assert.equal(imported.status, 200, await imported.clone().text());
@@ -142,7 +148,7 @@ test("operator opens a form without a host account and imports material into the
   };
   assert.equal(prompts, 1);
   assert.equal(report.cost.usd, 0.008);
-  assert.deepEqual(report.images.map((row) => row.filename), ["Uvožen vnos.jpg"]);
+  assert.deepEqual(report.images.map((row) => row.filename), ["Uvožen vnos.jpg", "Tržnica.jpg"]);
   assert.deepEqual(report.unassignedImages.map((row) => row.what), ["neznano.jpg"]);
   const skippedText = report.skipped.map((row) => row.what).join("|");
   assert.match(skippedText, /ponudba\.pdf/);
@@ -169,6 +175,16 @@ test("operator opens a form without a host account and imports material into the
   assert.ok(created, "new entry is in the package");
   assert.equal(created.body, "<p>Opis &lt;b&gt;vnosa&lt;/b&gt;.</p>", "model text is escaped");
   assert.equal((data.media ?? []).filter((row) => row.itemId === created.id).length, 1, "image staged on the new entry");
+  const place = data.canonicalItems!.find((row) => row.title === "Tržnica na trgu");
+  assert.ok(place, "described place is a new Okolica entry in the package");
+  assert.equal(place.sectionKey, "services");
+  assert.equal(place.categoryKey, "shops");
+  assert.equal(place.duration, "2 h");
+  assert.equal(place.distance, "", "distance stays machine-owned");
+  assert.deepEqual(data.recommendations.find((row) => row.id === place.id), { id: place.id, categoryId: "shops", name: "Tržnica na trgu" });
+  assert.ok(data.staging!.createdItemIds.includes(place.id));
+  assert.equal((data.media ?? []).filter((row) => row.itemId === place.id).length, 1, "subpage photo staged on the place");
+  assert.equal((await db.select().from(itemsTable).where(eq(itemsTable.id, place.id))).length, 0, "guide untouched before transfer");
 
   // Guide untouched: no new items, no media rows, tenant fields unchanged.
   const guideItem = await db.select().from(itemsTable).where(eq(itemsTable.id, created.id));
