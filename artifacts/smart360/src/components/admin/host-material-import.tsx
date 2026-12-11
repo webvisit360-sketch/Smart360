@@ -4,6 +4,7 @@ import { FileText, ImagePlus, Link2, Loader2, Sparkles, X } from "lucide-react";
 import { AdminButton as Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getHostOnboardingQueryKey, getOwnerOnboardingQueryKey } from "@/hooks/use-host-onboarding";
+import { HostImportChat, type ChatMessage } from "./host-import-chat";
 
 type Line = { what: string; where?: string; reason?: string };
 type ImportReport = {
@@ -52,6 +53,9 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
+  const [lastReport, setLastReport] = useState<ImportReport | null>(null);
+  const [tab, setTab] = useState<"import" | "chat">("import");
+  const [chat, setChat] = useState<ChatMessage[]>([]);
   const textInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
 
@@ -78,7 +82,9 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
         setError(importErrorMessage(res.status));
         return;
       }
-      setReport(await res.json() as ImportReport);
+      const result = await res.json() as ImportReport;
+      setReport(result);
+      setLastReport(result);
       setText(""); setUrls(""); setTexts([]); setImages([]);
       void queryClient.invalidateQueries({ queryKey: getOwnerOnboardingQueryKey(tenantId) });
       void queryClient.invalidateQueries({ queryKey: getHostOnboardingQueryKey(`/api/admin/tenants/${tenantId}/host/onboarding/form`) });
@@ -96,7 +102,7 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
   };
 
   return <>
-    <Button variant="outline" onClick={() => { reset(); setOpen(true); }} data-testid="button-import-material">
+    <Button variant="outline" onClick={() => { reset(); setTab("import"); setChat([]); setLastReport(null); setOpen(true); }} data-testid="button-import-material">
       <Sparkles className="w-4 h-4 mr-2" />Uvozi gradivo
     </Button>
     <Dialog open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }}>
@@ -108,7 +114,18 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
           </DialogDescription>
         </DialogHeader>
 
-        {!report && <div className="space-y-4">
+        <div role="tablist" aria-label="Način" className="flex rounded-[10px] border border-[#E8EBE6] bg-[#F4F6F2] p-1 text-sm">
+          {([["import", "Uvoz gradiva"], ["chat", "Vprašaj agenta"]] as const).map(([key, label]) => <button
+            key={key} type="button" role="tab" aria-selected={tab === key} disabled={busy}
+            onClick={() => setTab(key)}
+            className={`flex-1 rounded-[8px] px-3 py-1.5 font-semibold ${tab === key ? "bg-white text-[#121A14] shadow-sm" : "text-[#66716A]"}`}
+            data-testid={`tab-import-${key}`}
+          >{label}</button>)}
+        </div>
+
+        {tab === "chat" && <HostImportChat tenantId={tenantId} messages={chat} setMessages={setChat} lastImport={lastReport} />}
+
+        {tab === "import" && !report && <div className="space-y-4">
           <textarea
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -152,7 +169,7 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
           </div>
         </div>}
 
-        {report && <div data-testid="import-report">
+        {tab === "import" && report && <div data-testid="import-report">
           <p className="text-sm text-[#121A14]">
             Razporejeno: <strong>{report.placed.length}</strong> · slik: <strong>{report.images.length}</strong>{report.gpx?.length ? <> · poti GPX: <strong>{report.gpx.length}</strong></> : null} · preskočeno: <strong>{report.skipped.length + report.unassignedImages.length}</strong>
           </p>
@@ -167,6 +184,7 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
             Strošek: {report.cost.usd === null ? "ni sporočen" : `${report.cost.usd.toFixed(4)} USD`} · {report.cost.inputTokens.toLocaleString("sl-SI")} vhodnih in {report.cost.outputTokens.toLocaleString("sl-SI")} izhodnih žetonov
           </p>
           <div className="mt-4 flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setTab("chat")}>Vprašaj agenta</Button>
             <Button variant="outline" onClick={reset}>Uvozi še</Button>
             <Button onClick={() => setOpen(false)}>Zapri</Button>
           </div>

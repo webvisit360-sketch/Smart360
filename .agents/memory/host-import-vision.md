@@ -10,3 +10,6 @@ description: How the operator material import reads screenshots and cuts photos;
 - Verify with a real model probe after restarting the API workflow — a stale server silently runs the old prompt.
 - PDF/web sources: pdfkit's built-in Helvetica garbles Slovenian č/š/ž in text extraction — synthetic test PDFs must embed Archivo.ttf. Linked legal PDFs (pogoji, zasebnost…) are filtered; otherwise a homepage pulls in its privacy policy as "material".
 - Web fetch is operator-initiated: no robots check, any public redirect allowed but every hop re-checked for SSRF. mutool comes from the `mupdf` nix package; its presence in a deployment is unverified until the first publish.
+
+## Import agent chat (»Vprašaj agenta«)
+- Rule: gaps and counts are computed server-side (per-entry `manjka` lists + `povzetek` totals); the model only reads them. **Why:** an early version passed raw booleans and the model merged entries ("10 vnosov") and invented counting. **How to apply:** any new "what is missing" dimension goes into the deterministic overview, not the prompt.

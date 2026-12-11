@@ -4,6 +4,13 @@ import sharp from "sharp";
 import multer from "multer";
 import { cropImportImage, prepareImportImage, type PreparedImportImage } from "../lib/hostImportVision";
 import {
+  buildChatSystemPrompt,
+  buildFormOverview,
+  hostImportChatModel,
+  parseChatMessages,
+  parseLastImport,
+} from "../lib/hostImportChat";
+import {
   emptyExpandedSource,
   gpxSummary,
   mergeSources,
@@ -1662,6 +1669,53 @@ router.post(
 // guide baseline. dryRun previews the summary. Owner-only path.
 // ---------------------------------------------------------------------------
 const RESET_KEEP = new Set(["accommodationName", "events", "contacts", "offers", "recommendations", "photos"]);
+
+// Operator conversation with the import agent about the current form
+// (what is empty, what is missing). Read-only; the overview is computed here.
+router.post(`${OPERATOR_FORM_BASE}/import/ask`, async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
+  if (!actor) return;
+  if (!actor.operator) {
+    fail(res, 404, "Not found");
+    return;
+  }
+  const messages = parseChatMessages(req.body?.messages);
+  if (!messages) {
+    fail(res, 400, "Neveljavno vprašanje.");
+    return;
+  }
+  const current = await currentHostOnboarding(actor.tenantId, actor.hostUserId);
+  if (!current) {
+    fail(res, 404, "Obrazec za to namestitev še ni odprt.");
+    return;
+  }
+  const overview = buildFormOverview({
+    data: current.round.draftData,
+    contentSections: current.contentSections,
+    recommendationCategories: current.categories,
+    generalPhotos: current.photos.filter((photo) => photo.status === "ready").length,
+  });
+  const system = buildChatSystemPrompt(overview, {
+    status: current.round.status,
+    lastImport: parseLastImport(req.body?.lastImport),
+  });
+  try {
+    const result = await hostImportChatModel({ system, messages });
+    if (!result.answer) {
+      fail(res, 502, "Agent ni vrnil odgovora. Poskusite znova.");
+      return;
+    }
+    req.log.info({ tenantId: actor.tenantId, operation: "host_import_ask", inputTokens: result.inputTokens, outputTokens: result.outputTokens },
+      "Host import agent answered");
+    res.json({
+      answer: result.answer,
+      cost: { model: HOST_IMPORT_MODEL, inputTokens: result.inputTokens, outputTokens: result.outputTokens, usd: result.costUsd },
+    });
+  } catch (error) {
+    req.log.error({ err: error, tenantId: actor.tenantId }, "host import agent chat failed");
+    fail(res, 502, "Agent trenutno ne odgovarja. Poskusite znova.");
+  }
+});
 
 router.post(`${OPERATOR_FORM_BASE}/reset`, async (req, res): Promise<void> => {
   const actor = await hostActor(req, res);
