@@ -3,7 +3,7 @@ import test from "node:test";
 import PDFDocument from "pdfkit";
 import sharp from "sharp";
 import type { HostOnboardingData } from "@workspace/db";
-import { extractWebPage, gpxSummary, parseImportUrls, readPdf } from "../lib/hostImportSources";
+import { extractWebPage, gpxSummary, parseImportUrls, readPdf, urlsInText } from "../lib/hostImportSources";
 import { buildHostImportPrompt, planHostImport, type HostImportModelOutput } from "../lib/hostOnboardingImport";
 
 async function noisePhoto(width: number, height: number): Promise<Buffer> {
@@ -148,4 +148,12 @@ test("plan: GPX goes only to an existing route entry without a track", () => {
   const prompt = buildHostImportPrompt(context, "x", [], [{ filename: "parenzana.gpx", summary: "12 km" }]);
   assert.match(prompt.user, /<gpx_files>\n\[\{"filename":"parenzana.gpx","summary":"12 km"\}\]/);
   assert.match(prompt.user, /"hasGpx":false/);
+});
+
+test("links pasted into the text box are found without trailing punctuation", () => {
+  assert.deepEqual(
+    urlsInText("Poti: https://www.visitmoravsketoplice.com/si/vsebina/523/Pohodne-poti\nKolo (https://example.si/kolo), hrana: http://example.si/a?b=1. Brez povezave www.x.si"),
+    ["https://www.visitmoravsketoplice.com/si/vsebina/523/Pohodne-poti", "https://example.si/kolo", "http://example.si/a?b=1"],
+  );
+  assert.deepEqual(urlsInText("brez povezav"), []);
 });

@@ -199,6 +199,15 @@ export function parseImportUrls(value: unknown): { urls: string[]; invalid: stri
   return { urls, invalid };
 }
 
+/**
+ * Web links pasted into the text box instead of the links field. Operators
+ * do this naturally; the pages are read just like links in the links field.
+ */
+export function urlsInText(text: string): string[] {
+  const found = text.match(/\bhttps?:\/\/[^\s<>"'`]+/gi) ?? [];
+  return found.map((row) => row.replace(/[.,;:!?)\]}»«]+$/, ""));
+}
+
 type Fetched = { body: Buffer; contentType: string; finalUrl: string };
 
 async function fetchPublic(url: string, maxBytes: number, accept: string): Promise<Fetched> {

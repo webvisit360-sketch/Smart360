@@ -15,6 +15,7 @@ import {
   gpxSummary,
   mergeSources,
   parseImportUrls,
+  urlsInText,
   readPdf,
   readWebSource,
   WEB_MAX_URLS,
@@ -1906,7 +1907,9 @@ router.post(
       }
       parts.push(`--- ${name} ---\n${file.buffer.toString("utf8").trim()}`);
     }
-    const links = parseImportUrls(req.body?.urls);
+    // Links pasted into the text box count like links in the links field.
+    const fieldUrls = typeof req.body?.urls === "string" ? req.body.urls : "";
+    const links = parseImportUrls([fieldUrls, ...urlsInText(pasted)].join("\n"));
     for (const bad of links.invalid) skippedFiles.push({ what: bad, reason: "Povezava ni veljaven spletni naslov." });
     for (const url of links.urls.slice(WEB_MAX_URLS)) {
       skippedFiles.push({ what: url, reason: `Na en uvoz je mogočih največ ${WEB_MAX_URLS} povezav.` });
