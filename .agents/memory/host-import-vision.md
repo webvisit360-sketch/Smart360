@@ -13,3 +13,4 @@ description: How the operator material import reads screenshots and cuts photos;
 
 ## Import agent chat (»Vprašaj agenta«)
 - Rule: gaps and counts are computed server-side (per-entry `manjka` lists + `povzetek` totals); the model only reads them. **Why:** an early version passed raw booleans and the model merged entries ("10 vnosov") and invented counting. **How to apply:** any new "what is missing" dimension goes into the deterministic overview, not the prompt.
+- Rule: chat commands that change the form (so far only clearing) are proposals: the model returns a keep list, the server dry-runs the ordinary reset, and only the operator's confirm click calls the existing write endpoint. **Why:** owner chose "commands with confirmation"; the chat must never write by itself. **How to apply:** new chat actions reuse existing guarded endpoints behind an explicit confirm card.

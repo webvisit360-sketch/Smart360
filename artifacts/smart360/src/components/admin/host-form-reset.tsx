@@ -6,8 +6,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getHostOnboardingQueryKey, getOwnerOnboardingQueryKey } from "@/hooks/use-host-onboarding";
 
-type KeepArea = "accommodationName" | "events" | "contacts" | "offers" | "recommendations" | "photos";
-type Removed = {
+export type KeepArea = "accommodationName" | "address" | "guestPhone" | "guestEmail" | "website" | "checkInFrom" | "checkOutUntil"
+  | "events" | "contacts" | "offers" | "recommendations" | "photos";
+export type Removed = {
   fields: string[];
   contacts: number;
   offers: number;
@@ -22,6 +23,8 @@ type Removed = {
 
 const KEEP_OPTIONS: Array<{ key: KeepArea; label: string }> = [
   { key: "accommodationName", label: "Ime nastanitve" },
+  { key: "guestPhone", label: "Telefon za goste" },
+  { key: "guestEmail", label: "E-pošta za goste" },
   { key: "events", label: "Dogodki (s podrobnostmi in slikami)" },
   { key: "contacts", label: "Kontakti" },
   { key: "offers", label: "Ponudba in cene" },
@@ -42,7 +45,7 @@ const FIELD_LABELS: Record<string, string> = {
   houseRulesParking: "hišni red",
 };
 
-function summaryLines(removed: Removed): string[] {
+export function summaryLines(removed: Removed): string[] {
   const lines: string[] = [];
   if (removed.fields.length) lines.push(`Polja: ${removed.fields.map((key) => FIELD_LABELS[key] ?? key).join(", ")}`);
   const counts: Array<[number, string]> = [

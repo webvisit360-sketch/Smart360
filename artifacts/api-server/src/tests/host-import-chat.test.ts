@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { HostOnboardingData } from "@workspace/db";
-import { buildChatSystemPrompt, buildFormOverview, parseChatMessages } from "../lib/hostImportChat";
+import { buildChatSystemPrompt, buildFormOverview, parseChatMessages, parseChatOutput } from "../lib/hostImportChat";
 
 const item = (id: string, categoryId: string, categoryKey: string, sectionKey: string, title: string, body = "", gpxRoute: unknown = null) => ({
   id, gpxRoute, categoryId, categoryKey, sectionKey, title, body, price: "", priceUnit: "", phone: "", website: "",
@@ -89,4 +89,13 @@ test("chat messages: user/assistant roles only, last one a question, bounded", (
   assert.equal(parseChatMessages([{ role: "system", content: "x" }]), null);
   assert.equal(parseChatMessages([{ role: "user", content: "x".repeat(4001) }]), null);
   assert.equal(parseChatMessages(Array.from({ length: 25 }, () => ({ role: "user", content: "x" }))), null);
+});
+
+test("chat output: a clearing command is only accepted as a known keep list with an answer", () => {
+  assert.deepEqual(parseChatOutput(JSON.stringify({ answer: "Ohranim ime, telefon in e-pošto.", resetKeep: ["accommodationName", "guestPhone", "guestEmail"] })),
+    { answer: "Ohranim ime, telefon in e-pošto.", resetKeep: ["accommodationName", "guestPhone", "guestEmail"] });
+  assert.deepEqual(parseChatOutput(JSON.stringify({ answer: "Vse izbrišem.", resetKeep: [] })), { answer: "Vse izbrišem.", resetKeep: [] });
+  assert.deepEqual(parseChatOutput(JSON.stringify({ answer: "x", resetKeep: ["wifiName"] })), { answer: "x", resetKeep: null });
+  assert.deepEqual(parseChatOutput(JSON.stringify({ answer: "", resetKeep: [] })), { answer: "", resetKeep: null });
+  assert.deepEqual(parseChatOutput("ni json"), { answer: "", resetKeep: null });
 });

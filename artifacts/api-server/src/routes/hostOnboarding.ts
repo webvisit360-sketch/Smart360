@@ -77,6 +77,7 @@ import {
 } from "./storage";
 import { gpxActivity, gpxUploadMiddleware, storeGpxUpload } from "./gpx";
 import {
+  RESET_KEEP_AREAS,
   packageItem,
   withStagedMedia,
   type PackageData,
@@ -1668,7 +1669,7 @@ router.post(
 // Operator "Počisti obrazec": package areas outside `keep` return to the
 // guide baseline. dryRun previews the summary. Owner-only path.
 // ---------------------------------------------------------------------------
-const RESET_KEEP = new Set(["accommodationName", "events", "contacts", "offers", "recommendations", "photos"]);
+const RESET_KEEP = new Set<string>([...RESET_KEEP_AREAS, "photos"]);
 
 // Operator conversation with the import agent about the current form
 // (what is empty, what is missing). Read-only; the overview is computed here.
@@ -1705,10 +1706,24 @@ router.post(`${OPERATOR_FORM_BASE}/import/ask`, async (req, res): Promise<void> 
       fail(res, 502, "Agent ni vrnil odgovora. Poskusite znova.");
       return;
     }
-    req.log.info({ tenantId: actor.tenantId, operation: "host_import_ask", inputTokens: result.inputTokens, outputTokens: result.outputTokens },
-      "Host import agent answered");
+    // A clearing command becomes a proposal only: the dry run shows what
+    // would be removed, and the operator confirms it with the ordinary
+    // »Počisti obrazec« endpoint. The chat itself never writes.
+    let proposal: { keep: string[]; removed: unknown } | null = null;
+    let answer = result.answer;
+    if (result.resetKeep) {
+      const keep = [...new Set(result.resetKeep.filter((key) => RESET_KEEP.has(key)))];
+      const preview = await resetHostPackage(actor.tenantId, actor.hostUserId, new Set(keep as never[]), true);
+      if (preview.ok) proposal = { keep, removed: preview.removed };
+      else answer = `${answer}\n\nČiščenja ni mogoče pripraviti: ${preview.message}`;
+    }
+    req.log.info({
+      tenantId: actor.tenantId, operation: "host_import_ask", proposal: proposal ? proposal.keep : null,
+      inputTokens: result.inputTokens, outputTokens: result.outputTokens,
+    }, "Host import agent answered");
     res.json({
-      answer: result.answer,
+      answer,
+      proposal,
       cost: { model: HOST_IMPORT_MODEL, inputTokens: result.inputTokens, outputTokens: result.outputTokens, usd: result.costUsd },
     });
   } catch (error) {

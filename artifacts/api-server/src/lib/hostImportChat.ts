@@ -1,6 +1,7 @@
 import type { HostOnboardingData } from "@workspace/db";
 import { calculateCreatorC1Cost } from "./creatorC1";
 import { HOST_IMPORT_MODEL, SCALAR_LABELS } from "./hostOnboardingImport";
+import { RESET_KEEP_AREAS } from "./hostOnboardingPackage";
 
 /**
  * »Vprašaj agenta«: the operator talks to the import agent about the current
@@ -128,8 +129,41 @@ export function buildFormOverview(input: FormOverviewInput) {
   return { strani: pages, povzetek: totals };
 }
 
+/** Everything »Počisti obrazec« can keep, as the model sees it. */
+export const RESET_KEEP_LABELS: Record<(typeof RESET_KEEP_AREAS)[number] | "photos", string> = {
+  accommodationName: "ime nastanitve",
+  address: "naslov",
+  guestPhone: "telefon za goste",
+  guestEmail: "e-pošta za goste",
+  website: "spletna stran",
+  checkInFrom: "prijava od",
+  checkOutUntil: "odjava do",
+  events: "dogodki (s podrobnostmi in slikami)",
+  contacts: "kontaktne osebe",
+  offers: "ponudba in cene (s slikami)",
+  recommendations: "kraji v okolici in lastne kategorije okolice",
+  photos: "splošne fotografije obrazca",
+};
+
+export const CHAT_RESPONSE_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["answer", "resetKeep"],
+  properties: {
+    answer: { type: "string" },
+    resetKeep: {
+      anyOf: [
+        { type: "null" },
+        { type: "array", items: { type: "string", enum: Object.keys(RESET_KEEP_LABELS) } },
+      ],
+    },
+  },
+} as const;
+
 export type HostImportChatModel = (input: { system: string; messages: ChatMessage[] }) => Promise<{
   answer: string;
+  /** Set only when the operator asked to clear the form: the areas to keep. */
+  resetKeep: string[] | null;
   inputTokens: number;
   outputTokens: number;
   costUsd: number | null;
@@ -144,8 +178,9 @@ export function buildChatSystemPrompt(
     "The form state is given below as JSON computed by the server: strani = form pages in the order the form shows them (kategorija = category/subpage, vnosi = entries); izpolnjeno=false = empty field; prazna=true = category with no content at all; manjka = exactly what an entry, offer or event lacks; povzetek = exact totals. Okolica categories hold priporocila (host's place names) and vnosiVodnika (guide entries); dogodkiObrazca are the form's events (they can lack datum/ura), vnosiDogodkovVodnika are event entries of the guide (they have no date fields).",
     "Base every statement strictly on this JSON: only report what a manjka list, izpolnjeno=false or prazna=true says, and take every number from povzetek or by counting rows. Never guess or invent content, counts, or categories. If the question cannot be answered from it, say so and say what is known.",
     "'Brez podatkov' / empty means: empty fields, prazna=true categories and entries whose manjka contains besedilo or naslov. Answer such a question with exactly those, grouped by form page (page names exactly as in strani), as short bullet lines starting with '- ' naming the category and the entry. Missing photos, GPX, prices, dates and times are a separate matter: after the list add one line with their counts from povzetek, and list them in detail only when asked. List every entry individually by its naslov (never merge them into '10 vnosov'); several untitled entries of one category may be one line with their count. End with a one-line total. Do not list filled items unless asked.",
-    "You cannot change the form from this chat. When useful, suggest which material the operator could import with »Razvrsti v obrazec« (texts, PDF, web links, photos, GPX) to fill a gap.",
-    "Use plain text only: no tables, no Markdown headings, no bold; bullets with '- ' are fine.",
+    "You cannot fill or edit the form from this chat. When useful, suggest which material the operator could import with »Razvrsti v obrazec« (texts, PDF, web links, photos, GPX) to fill a gap.",
+    `Clearing the form: when the operator explicitly asks to delete/clear/remove the form's data or photos (fully, or everything except some things), set resetKeep to the list of areas to KEEP (empty list = delete everything); otherwise resetKeep must be null. Keepable areas: ${JSON.stringify(RESET_KEEP_LABELS)}. Everything else is always removed: all other fields, Wi-Fi, house rules and every stay entry with its photos. Clearing can only remove whole areas; if the operator asks for something narrower (e.g. one entry, one category, only photos of something), set resetKeep to null and explain that this is not possible here and must be edited in the form. Map the operator's words carefully (e.g. 'naslov hotela' / 'ime hotela' = accommodationName when they mean the name; 'naslov' alone in the sense of street address = address; ask when unclear and set resetKeep to null). In answer, state in one or two sentences exactly what will be kept and that a preview with a confirm button follows; you never delete anything yourself, the operator must confirm. When the form is submitted (oddan), set resetKeep to null and say clearing is not possible.`,
+    "Use plain text only: no tables, no Markdown headings, no bold; bullets with '- ' are fine. Reply as JSON: answer = your reply text; resetKeep as described above.",
     `Form status: ${options.status === "draft" ? "osnutek (urejanje mogoče)" : "oddan"}.`,
     `<form_state>\n${JSON.stringify(overview)}\n</form_state>`,
     options.lastImport ? `<last_import_report>\n${options.lastImport}\n</last_import_report>` : "",
@@ -187,6 +222,10 @@ export const hostImportChatModel: HostImportChatModel = async (input) => {
     reasoning_effort: "high",
     max_completion_tokens: 16_000,
     messages: [{ role: "system", content: input.system }, ...input.messages],
+    response_format: {
+      type: "json_schema",
+      json_schema: { name: "host_import_chat", strict: true, schema: CHAT_RESPONSE_SCHEMA as unknown as Record<string, unknown> },
+    },
   }, { signal: AbortSignal.timeout(180_000) });
   const usage = (response as unknown as {
     usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
@@ -200,9 +239,23 @@ export const hostImportChatModel: HostImportChatModel = async (input) => {
     outputTokens,
   });
   return {
-    answer: (response.choices[0]?.message?.content ?? "").trim(),
+    ...parseChatOutput(response.choices[0]?.message?.content),
     inputTokens,
     outputTokens,
     costUsd: cost,
   };
 };
+
+/** Tolerates a malformed reply: no answer means 502 upstream, never a guessed reset. */
+export function parseChatOutput(content: string | null | undefined): { answer: string; resetKeep: string[] | null } {
+  try {
+    const parsed = JSON.parse(content ?? "") as { answer?: unknown; resetKeep?: unknown };
+    const answer = typeof parsed.answer === "string" ? parsed.answer.trim() : "";
+    const resetKeep = Array.isArray(parsed.resetKeep) && parsed.resetKeep.every((key) => typeof key === "string" && key in RESET_KEEP_LABELS)
+      ? parsed.resetKeep as string[]
+      : null;
+    return { answer, resetKeep: answer ? resetKeep : null };
+  } catch {
+    return { answer: "", resetKeep: null };
+  }
+}

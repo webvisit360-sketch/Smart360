@@ -173,14 +173,15 @@ test("actor gate classifies all onboarding routes without tenant identity from b
     route.method === "post" && route.path === "/admin/host/onboarding/categories"
   );
   assert.equal(categoryCreate?.binding.kind, "host-self");
-  // Material import and form reset are operator-only, without host-self twins.
+  // Material import, the agent chat and form reset are operator-only, without host-self twins.
   const importRoutes = ownerRoutes.filter((route) =>
-    ["/admin/tenants/:id/host/onboarding/form/import", "/admin/tenants/:id/host/onboarding/form/reset"]
+    ["/admin/tenants/:id/host/onboarding/form/import", "/admin/tenants/:id/host/onboarding/form/import/ask",
+      "/admin/tenants/:id/host/onboarding/form/reset"]
       .includes(route.path)
   );
-  assert.deepEqual(importRoutes.map((route) => route.method), ["post", "post"]);
-  assert.ok(!hostRoutes.some((route) => route.path.endsWith("/import") || route.path.endsWith("/reset")),
-    "hosts never reach the import or reset");
+  assert.deepEqual(importRoutes.map((route) => route.method), ["post", "post", "post"]);
+  assert.ok(!hostRoutes.some((route) => /\/(import|ask|reset)$/.test(route.path)),
+    "hosts never reach the import, the agent chat or reset");
   const operatorForm = ownerRoutes.filter((route) =>
     route.path.startsWith("/admin/tenants/:id/host/onboarding/form") && !importRoutes.includes(route)
   );

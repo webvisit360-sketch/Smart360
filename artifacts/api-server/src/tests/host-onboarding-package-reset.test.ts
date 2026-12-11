@@ -106,3 +106,18 @@ test("kept areas stay exactly as they are", () => {
   assert.deepEqual(data.recommendations, pkg.recommendations);
   assert.deepEqual(data.staging.deleted.recommendations, []);
 });
+
+test("reset can keep the name, guest phone and guest e-mail only", () => {
+  const pkg = filledPackage();
+  Object.assign(pkg, { guestPhone: "+386 41 111 222", guestEmail: "info@nindri.si", address: "Obala 1", website: "https://nindri.si" });
+  const { data, removed } = resetPackage(pkg, new Set(["accommodationName", "guestPhone", "guestEmail"]));
+  assert.equal(data.accommodationName, "Nindri Indri");
+  assert.equal(data.guestPhone, "+386 41 111 222");
+  assert.equal(data.guestEmail, "info@nindri.si");
+  assert.equal(data.address, "");
+  assert.equal(data.website, "");
+  assert.deepEqual(removed.fields, ["address", "website", "wifiName"]);
+  assert.deepEqual(data.events, []);
+  assert.deepEqual(data.canonicalItems, []);
+  assert.deepEqual(data.media, []);
+});

@@ -460,7 +460,11 @@ export function packageChanges(pkg: PackageData, guide: HostOnboardingData, phot
 }
 
 
-export const RESET_KEEP_AREAS = ["accommodationName", "events", "contacts", "offers", "recommendations"] as const;
+/** Basic scalar fields the reset can keep (Wi-Fi and house rules live in stay entries). */
+export const RESET_KEEP_FIELDS = ["address", "guestPhone", "guestEmail", "website", "checkInFrom", "checkOutUntil"] as const;
+export const RESET_KEEP_AREAS = [
+  "accommodationName", ...RESET_KEEP_FIELDS, "events", "contacts", "offers", "recommendations",
+] as const;
 export type ResetKeepArea = typeof RESET_KEEP_AREAS[number];
 
 export type PackageResetSummary = {
@@ -508,7 +512,7 @@ export function resetPackage(
   // houseRulesParking is the body of the first house entry; that entry is
   // trashed with the other stay entries, so the field itself stays unchanged.
   const clearedFields = PACKAGE_SCALAR_FIELDS.filter((key) =>
-    key !== "houseRulesParking" && !(key === "accommodationName" && keep.has("accommodationName")) &&
+    key !== "houseRulesParking" && !keep.has(key as ResetKeepArea) &&
     (pkg[key] ?? "") !== "");
   const removed: PackageResetSummary = {
     fields: clearedFields,
