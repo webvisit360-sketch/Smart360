@@ -12,6 +12,7 @@ import {
   tenantsTable,
   type HostOnboardingCanonicalItem,
   type HostOnboardingData,
+  type HostOnboardingStagedCategory,
   type HostOnboardingRecommendationReview,
   type HostOnboardingTargetReview,
 } from "@workspace/db";
@@ -343,7 +344,14 @@ export async function currentHostOnboarding(tenantId: string, hostUserId: string
       return {
         round: { ...round, draftData: packageView(pkg) },
         photos,
-        categories: getHostOnboardingCategories(),
+        // Okolica categories proposed by the import agent and accepted by the
+        // operator are staged until the transfer; their places stay listed.
+        categories: [
+          ...getHostOnboardingCategories(),
+          ...pkg.staging.createdCategories
+            .filter((category) => category.sectionKey === "explore" || category.sectionKey === "services")
+            .map((category) => ({ key: category.key, label: category.label })),
+        ],
         contentSections: sections,
         canonicalRevision: packageRevision(pkg),
       };
@@ -490,6 +498,96 @@ export async function hostPlaceCategories(tenantId: string) {
   return rows.map((row) => ({ id: row.id, key: row.key ?? row.id, label: row.label, sectionKey: row.sectionKey }));
 }
 
+/** Okolica/services categories staged in the latest draft package (accepted agent proposals). */
+export async function stagedHostPlaceCategories(tenantId: string, hostUserId: string | null) {
+  const [round] = await db.select({ draftData: hostOnboardingRoundsTable.draftData, status: hostOnboardingRoundsTable.status })
+    .from(hostOnboardingRoundsTable)
+    .where(and(eq(hostOnboardingRoundsTable.tenantId, tenantId), roundHost(hostUserId)))
+    .orderBy(desc(hostOnboardingRoundsTable.round)).limit(1);
+  const staging = (round?.draftData as PackageData | undefined)?.staging;
+  return (staging?.createdCategories ?? [])
+    .filter((category) => category.sectionKey === "explore" || category.sectionKey === "services")
+    .map((category) => ({ id: category.id, key: category.key, label: category.label, sectionKey: category.sectionKey as string }));
+}
+
+export type CategoryProposalAcceptance =
+  | { ok: true; data: PackageData; result: { categoryId: string; categoryKey: string; created: boolean; label: string; sectionKey: string; moved: Array<{ id: string; title: string }> } }
+  | { ok: false; status: number; message: string };
+
+/**
+ * Operator accepts an import-agent category proposal: the category is staged
+ * in the package (created in the guide only by »Prenesi v vodnik«) and the
+ * named package-created entries move into it. Only the category assignment
+ * changes; titles, texts, photos and every other field stay exactly as they are.
+ * An existing category with the same name is reused instead of duplicated.
+ */
+export function acceptHostImportCategoryProposal(
+  tenantId: string,
+  hostUserId: string | null,
+  input: { name: string; besideCategoryId: string; itemIds: string[] },
+): Promise<PackageMutation> {
+  return mutateHostPackage(tenantId, hostUserId, async (pkg, tx) => {
+    const label = input.name.replace(/\s+/g, " ").trim();
+    if (!label || label.length > 60) return { ok: false, status: 400, message: "Ime kategorije ni veljavno." };
+    const sameName = (a: string, b: string) =>
+      a.normalize("NFKC").trim().toLocaleLowerCase("sl") === b.normalize("NFKC").trim().toLocaleLowerCase("sl");
+    const guide = await tx.select({
+      id: categoriesTable.id, key: categoriesTable.key, label: categoriesTable.label,
+      exploreGroup: categoriesTable.exploreGroup, sectionKey: sectionsTable.key,
+    }).from(categoriesTable)
+      .innerJoin(sectionsTable, eq(categoriesTable.sectionId, sectionsTable.id))
+      .where(and(
+        eq(sectionsTable.tenantId, tenantId),
+        inArray(sectionsTable.key, ["stay", "explore", "services"]),
+        isNull(sectionsTable.deletedAt),
+        isNull(categoriesTable.deletedAt),
+      ));
+    const staged = pkg.staging.createdCategories
+      .filter((row) => row.sectionKey !== "offer")
+      .map((row) => ({ id: row.id, key: row.key, label: row.label, exploreGroup: row.exploreGroup ?? null, sectionKey: row.sectionKey as string }));
+    const all = [...guide, ...staged];
+    const beside = all.find((row) => row.id === input.besideCategoryId);
+    if (!beside) return { ok: false, status: 409, message: "Sosednja kategorija ne obstaja več. Ponovite uvoz." };
+    const family = beside.sectionKey === "stay" ? ["stay"] : ["explore", "services"];
+    let target = all.find((row) => family.includes(row.sectionKey) && sameName(row.label, label));
+    let createdCategory: HostOnboardingStagedCategory | null = null;
+    if (!target) {
+      createdCategory = {
+        id: randomUUID(),
+        sectionKey: beside.sectionKey as HostOnboardingStagedCategory["sectionKey"],
+        sourceId: `proposal:${label.toLocaleLowerCase("sl")}`,
+        key: customCategoryKey(tenantId, `${beside.sectionKey}:proposal:${label.toLocaleLowerCase("sl")}`),
+        label,
+        ...(beside.sectionKey === "stay" ? {} : { exploreGroup: beside.exploreGroup ?? "vase_bivanje" }),
+      };
+      target = { id: createdCategory.id, key: createdCategory.key, label, exploreGroup: createdCategory.exploreGroup ?? null, sectionKey: createdCategory.sectionKey };
+    }
+    const created = new Set(pkg.staging.createdItemIds);
+    const wanted = new Set(input.itemIds);
+    const moved: Array<{ id: string; title: string }> = [];
+    const targetKey = target.key ?? target.id;
+    const canonicalItems = (pkg.canonicalItems ?? []).map((row) => {
+      if (!wanted.has(row.id) || !created.has(row.id) || !family.includes(row.sectionKey ?? "")) return row;
+      moved.push({ id: row.id, title: row.title });
+      return { ...row, categoryId: target!.id, categoryKey: targetKey, sectionKey: target!.sectionKey };
+    });
+    if (!moved.length) return { ok: false, status: 409, message: "Predlagani vnosi niso več v obrazcu." };
+    const movedIds = new Set(moved.map((row) => row.id));
+    return {
+      ok: true,
+      result: { categoryId: target.id, categoryKey: targetKey, created: Boolean(createdCategory), label: target.label, sectionKey: target.sectionKey, moved },
+      data: {
+        ...pkg,
+        canonicalItems,
+        recommendations: pkg.recommendations.map((row) => movedIds.has(row.id) ? { ...row, categoryId: targetKey } : row),
+        staging: createdCategory
+          ? { ...pkg.staging, createdCategories: [...pkg.staging.createdCategories, createdCategory] }
+          : pkg.staging,
+      },
+    };
+  });
+}
+
 /**
  * Import-only: adds new Okolica entries (with a pre-allocated guide id) to the
  * package. Each also gets a recommendation row with the same id, so the form
@@ -511,6 +609,9 @@ export function addHostPackagePlaces(tenantId: string, hostUserId: string | null
         isNull(sectionsTable.deletedAt),
         isNull(categoriesTable.deletedAt),
       ))).map((row) => row.id));
+    for (const category of pkg.staging.createdCategories) {
+      if (category.sectionKey === "explore" || category.sectionKey === "services") valid.add(category.id);
+    }
     if (places.some(({ item }) => !valid.has(item.categoryId))) {
       return { ok: false, status: 409, message: "Kategorija v Okolici se je medtem spremenila. Poskusite znova." };
     }

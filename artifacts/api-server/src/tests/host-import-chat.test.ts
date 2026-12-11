@@ -93,9 +93,20 @@ test("chat messages: user/assistant roles only, last one a question, bounded", (
 
 test("chat output: a clearing command is only accepted as a known keep list with an answer", () => {
   assert.deepEqual(parseChatOutput(JSON.stringify({ answer: "Ohranim ime, telefon in e-pošto.", resetKeep: ["accommodationName", "guestPhone", "guestEmail"] })),
-    { answer: "Ohranim ime, telefon in e-pošto.", resetKeep: ["accommodationName", "guestPhone", "guestEmail"] });
-  assert.deepEqual(parseChatOutput(JSON.stringify({ answer: "Vse izbrišem.", resetKeep: [] })), { answer: "Vse izbrišem.", resetKeep: [] });
-  assert.deepEqual(parseChatOutput(JSON.stringify({ answer: "x", resetKeep: ["wifiName"] })), { answer: "x", resetKeep: null });
-  assert.deepEqual(parseChatOutput(JSON.stringify({ answer: "", resetKeep: [] })), { answer: "", resetKeep: null });
-  assert.deepEqual(parseChatOutput("ni json"), { answer: "", resetKeep: null });
+    { answer: "Ohranim ime, telefon in e-pošto.", resetKeep: ["accommodationName", "guestPhone", "guestEmail"], lesson: null });
+  assert.deepEqual(parseChatOutput(JSON.stringify({ answer: "Vse izbrišem.", resetKeep: [] })), { answer: "Vse izbrišem.", resetKeep: [], lesson: null });
+  assert.deepEqual(parseChatOutput(JSON.stringify({ answer: "x", resetKeep: ["wifiName"] })), { answer: "x", resetKeep: null, lesson: null });
+  assert.deepEqual(parseChatOutput(JSON.stringify({ answer: "", resetKeep: [] })), { answer: "", resetKeep: null, lesson: null });
+  assert.deepEqual(parseChatOutput("ni json"), { answer: "", resetKeep: null, lesson: null });
+});
+
+test("chat output: a taught placement rule is a proposal only when well-formed", () => {
+  const lesson = { subject: "  terme ", sectionKey: "explore", categoryLabel: "Wellness", note: "" };
+  assert.deepEqual(parseChatOutput(JSON.stringify({ answer: "Zapomnim si ob potrditvi.", resetKeep: null, lesson })).lesson,
+    { subject: "terme", sectionKey: "explore", categoryLabel: "Wellness", note: "" });
+  assert.equal(parseChatOutput(JSON.stringify({ answer: "x", resetKeep: null, lesson: { ...lesson, sectionKey: "guide" } })).lesson, null);
+  assert.equal(parseChatOutput(JSON.stringify({ answer: "", resetKeep: null, lesson })).lesson, null, "no answer, no lesson");
+  const prompt = buildChatSystemPrompt(buildFormOverview({ data: data as never, contentSections: [], recommendationCategories: [], generalPhotos: 0 }),
+    { status: "draft", lessons: [{ subject: "terme", category: "Wellness" }] });
+  assert.match(prompt, /<lessons>\n\[\{"subject":"terme","category":"Wellness"\}\]\n<\/lessons>/);
 });

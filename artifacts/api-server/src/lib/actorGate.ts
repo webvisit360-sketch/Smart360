@@ -160,6 +160,10 @@ export const ADMIN_ROUTE_REGISTRY: RouteSpec[] = [
     ["post", "/import"],
     // »Vprašaj agenta«: read-only questions about the form's gaps.
     ["post", "/import/ask"],
+    // Import agent experience: category proposals and placement lessons
+    // (categorisation only, never content).
+    ["post", "/import/category-proposal"],
+    ["get", "/import/lessons"], ["post", "/import/lessons"], ["delete", "/import/lessons/:lessonId"],
     ["post", "/reset"],
   ] as const).map(([method, suffix]): RouteSpec => ({
     method, path: `/admin/tenants/:id/host/onboarding/form${suffix}`, binding: OWNER,

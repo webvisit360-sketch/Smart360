@@ -190,7 +190,7 @@ export async function transferHostOnboarding(
         label: category.label,
         icon: suggestCategoryIcon(category.label),
         layout: category.sectionKey === "offer" ? "products" : "cards",
-        exploreGroup: category.sectionKey === "offer" ? "najem" : "vase_bivanje",
+        exploreGroup: category.exploreGroup ?? (category.sectionKey === "offer" ? "najem" : "vase_bivanje"),
       });
     }
 

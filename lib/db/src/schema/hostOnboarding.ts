@@ -117,10 +117,13 @@ export type HostOnboardingData = {
 };
 export type HostOnboardingStagedCategory = {
   id: string;
-  sectionKey: "stay" | "offer";
+  /** explore/services only from an accepted import-agent category proposal. */
+  sectionKey: "stay" | "offer" | "explore" | "services";
   sourceId: string;
   key: string;
   label: string;
+  /** Living Guide group, inherited from the neighbouring category (explore/services). */
+  exploreGroup?: string;
 };
 export type HostOnboardingStaging = {
   version: 1;

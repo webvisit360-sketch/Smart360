@@ -1,3 +1,4 @@
+import { learnFromItemMove } from "../lib/hostImportLessons";
 import { Router, type IRouter } from "express";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
@@ -1031,6 +1032,13 @@ router.patch("/admin/items/:id", async (req, res): Promise<void> => {
   }
   if (prevItem) {
     await markStaleForChange("item", prevItem, item, item.id);
+  }
+  // The import agent learns from operator corrections of its placements.
+  // Only the category move is recorded; learning never blocks the edit.
+  if (currentActor()?.kind === "owner" && prevItem.categoryId !== item.categoryId) {
+    await learnFromItemMove(item.id, item.categoryId).catch((error: unknown) => {
+      req.log.warn({ err: error }, "host import lesson not recorded");
+    });
   }
   const [category] = await db
     .select()

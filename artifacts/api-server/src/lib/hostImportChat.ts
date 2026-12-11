@@ -148,9 +148,25 @@ export const RESET_KEEP_LABELS: Record<(typeof RESET_KEEP_AREAS)[number] | "phot
 export const CHAT_RESPONSE_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["answer", "resetKeep"],
+  required: ["answer", "resetKeep", "lesson"],
   properties: {
     answer: { type: "string" },
+    lesson: {
+      anyOf: [
+        { type: "null" },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["subject", "sectionKey", "categoryLabel", "note"],
+          properties: {
+            subject: { type: "string" },
+            sectionKey: { type: "string", enum: ["stay", "offer", "explore", "services"] },
+            categoryLabel: { type: "string" },
+            note: { type: "string" },
+          },
+        },
+      ],
+    },
     resetKeep: {
       anyOf: [
         { type: "null" },
@@ -164,14 +180,18 @@ export type HostImportChatModel = (input: { system: string; messages: ChatMessag
   answer: string;
   /** Set only when the operator asked to clear the form: the areas to keep. */
   resetKeep: string[] | null;
+  /** A placement rule the operator taught; saved only after the operator confirms. */
+  lesson?: ChatLesson | null;
   inputTokens: number;
   outputTokens: number;
   costUsd: number | null;
 }>;
 
+export type ChatLesson = { subject: string; sectionKey: "stay" | "offer" | "explore" | "services"; categoryLabel: string; note: string };
+
 export function buildChatSystemPrompt(
   overview: ReturnType<typeof buildFormOverview>,
-  options: { status: string; lastImport?: string },
+  options: { status: string; lastImport?: string; lessons?: Array<Record<string, string>> },
 ): string {
   return [
     "You are the Smart360 import agent, talking with the Smart360 operator about one host's onboarding form (the review package for a tourist accommodation guide). Answer in Slovenian, briefly and precisely, like a meticulous colleague.",
@@ -180,9 +200,11 @@ export function buildChatSystemPrompt(
     "'Brez podatkov' / empty means: empty fields, prazna=true categories and entries whose manjka contains besedilo or naslov. Answer such a question with exactly those, grouped by form page (page names exactly as in strani), as short bullet lines starting with '- ' naming the category and the entry. Missing photos, GPX, prices, dates and times are a separate matter: after the list add one line with their counts from povzetek, and list them in detail only when asked. List every entry individually by its naslov (never merge them into '10 vnosov'); several untitled entries of one category may be one line with their count. End with a one-line total. Do not list filled items unless asked.",
     "You cannot fill or edit the form from this chat. When useful, suggest which material the operator could import with »Razvrsti v obrazec« (texts, PDF, web links, photos, GPX) to fill a gap.",
     `Clearing the form: when the operator explicitly asks to delete/clear/remove the form's data or photos (fully, or everything except some things), set resetKeep to the list of areas to KEEP (empty list = delete everything); otherwise resetKeep must be null. Keepable areas: ${JSON.stringify(RESET_KEEP_LABELS)}. Everything else is always removed: all other fields, Wi-Fi, house rules and every stay entry with its photos. Clearing can only remove whole areas; if the operator asks for something narrower (e.g. one entry, one category, only photos of something), set resetKeep to null and explain that this is not possible here and must be edited in the form. Map the operator's words carefully (e.g. 'naslov hotela' / 'ime hotela' = accommodationName when they mean the name; 'naslov' alone in the sense of street address = address; ask when unclear and set resetKeep to null). In answer, state in one or two sentences exactly what will be kept and that a preview with a confirm button follows; you never delete anything yourself, the operator must confirm. When the form is submitted (oddan), set resetKeep to null and say clearing is not possible.`,
-    "Use plain text only: no tables, no Markdown headings, no bold; bullets with '- ' are fine. Reply as JSON: answer = your reply text; resetKeep as described above.",
+    "Learning: <lessons> are the placement lessons the import agent already uses in every import (all guides). When the operator teaches you where a kind of material belongs (e.g. 'terme vedno daj v Wellness', 'kolesarske izposoje sodijo med storitve'), set lesson = {subject: the kind of thing or place in Slovenian, sectionKey: stay (Nastanitev), offer (Ponudba), explore (Okolica) or services (Storitve), categoryLabel: the category/subpage name exactly as the operator or the form names it, note: short extra condition or ''}; otherwise lesson = null. Lessons only decide placement into categories and subpages; refuse to store rules that change texts, titles, prices, photos or other data (lesson = null, explain why). In answer, repeat the rule in one sentence and say it is saved only after the operator clicks »Zapomni si«. When asked what you have learned, list the lessons.",
+    "Use plain text only: no tables, no Markdown headings, no bold; bullets with '- ' are fine. Reply as JSON: answer = your reply text; resetKeep and lesson as described above.",
     `Form status: ${options.status === "draft" ? "osnutek (urejanje mogoče)" : "oddan"}.`,
     `<form_state>\n${JSON.stringify(overview)}\n</form_state>`,
+    `<lessons>\n${JSON.stringify(options.lessons ?? [])}\n</lessons>`,
     options.lastImport ? `<last_import_report>\n${options.lastImport}\n</last_import_report>` : "",
   ].filter(Boolean).join("\n");
 }
@@ -247,15 +269,26 @@ export const hostImportChatModel: HostImportChatModel = async (input) => {
 };
 
 /** Tolerates a malformed reply: no answer means 502 upstream, never a guessed reset. */
-export function parseChatOutput(content: string | null | undefined): { answer: string; resetKeep: string[] | null } {
+export function parseChatLesson(value: unknown): ChatLesson | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  const subject = typeof row.subject === "string" ? row.subject.replace(/\s+/g, " ").trim().slice(0, 200) : "";
+  const categoryLabel = typeof row.categoryLabel === "string" ? row.categoryLabel.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+  const sectionKey = row.sectionKey;
+  if (!subject || !categoryLabel || !["stay", "offer", "explore", "services"].includes(sectionKey as string)) return null;
+  const note = typeof row.note === "string" ? row.note.trim().slice(0, 300) : "";
+  return { subject, sectionKey: sectionKey as ChatLesson["sectionKey"], categoryLabel, note };
+}
+
+export function parseChatOutput(content: string | null | undefined): { answer: string; resetKeep: string[] | null; lesson: ChatLesson | null } {
   try {
-    const parsed = JSON.parse(content ?? "") as { answer?: unknown; resetKeep?: unknown };
+    const parsed = JSON.parse(content ?? "") as { answer?: unknown; resetKeep?: unknown; lesson?: unknown };
     const answer = typeof parsed.answer === "string" ? parsed.answer.trim() : "";
     const resetKeep = Array.isArray(parsed.resetKeep) && parsed.resetKeep.every((key) => typeof key === "string" && key in RESET_KEEP_LABELS)
       ? parsed.resetKeep as string[]
       : null;
-    return { answer, resetKeep: answer ? resetKeep : null };
+    return { answer, resetKeep: answer ? resetKeep : null, lesson: answer ? parseChatLesson(parsed.lesson) : null };
   } catch {
-    return { answer: "", resetKeep: null };
+    return { answer: "", resetKeep: null, lesson: null };
   }
 }

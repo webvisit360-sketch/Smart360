@@ -5,6 +5,7 @@ import { AdminButton as Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getHostOnboardingQueryKey, getOwnerOnboardingQueryKey } from "@/hooks/use-host-onboarding";
 import { HostImportChat, type ChatMessage } from "./host-import-chat";
+import { CategoryProposalList, ImportLessonsPanel, type CategoryProposal } from "./host-import-lessons";
 
 type Line = { what: string; where?: string; reason?: string };
 type ImportReport = {
@@ -15,6 +16,7 @@ type ImportReport = {
   gpx?: Array<{ filename: string; where: string }>;
   read?: Array<{ what: string; where: string }>;
   unassignedImages: Array<{ what: string; reason: string }>;
+  categoryProposals?: CategoryProposal[];
   cost: { model: string; inputTokens: number; outputTokens: number; usd: number | null };
 };
 
@@ -54,7 +56,7 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [lastReport, setLastReport] = useState<ImportReport | null>(null);
-  const [tab, setTab] = useState<"import" | "chat">("import");
+  const [tab, setTab] = useState<"import" | "chat" | "lessons">("import");
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const textInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
@@ -115,13 +117,15 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
         </DialogHeader>
 
         <div role="tablist" aria-label="Način" className="flex rounded-[10px] border border-[#E8EBE6] bg-[#F4F6F2] p-1 text-sm">
-          {([["import", "Uvoz gradiva"], ["chat", "Vprašaj agenta"]] as const).map(([key, label]) => <button
+          {([["import", "Uvoz gradiva"], ["chat", "Vprašaj agenta"], ["lessons", "Izkušnje"]] as const).map(([key, label]) => <button
             key={key} type="button" role="tab" aria-selected={tab === key} disabled={busy}
             onClick={() => setTab(key)}
             className={`flex-1 rounded-[8px] px-3 py-1.5 font-semibold ${tab === key ? "bg-white text-[#121A14] shadow-sm" : "text-[#66716A]"}`}
             data-testid={`tab-import-${key}`}
           >{label}</button>)}
         </div>
+
+        {tab === "lessons" && <ImportLessonsPanel tenantId={tenantId} />}
 
         {tab === "chat" && <HostImportChat tenantId={tenantId} messages={chat} setMessages={setChat} lastImport={lastReport} />}
 
@@ -175,6 +179,7 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
           </p>
           <ReportList title="Prebrani dokumenti in spletne strani" tone="ok" rows={report.read ?? []} />
           <ReportList title="Razporejeno v obrazec" tone="ok" rows={report.placed} />
+          <CategoryProposalList tenantId={tenantId} proposals={report.categoryProposals ?? []} />
           <ReportList title="Prebrani posnetki zaslona" tone="ok" rows={(report.screenshots ?? []).map((row) => ({ what: row.filename, where: row.crops ? `besedilo razporejeno zgoraj · izrezanih fotografij: ${row.crops}` : "besedilo razporejeno zgoraj · brez fotografij za izrez" }))} />
           <ReportList title="Slike" tone="ok" rows={report.images.map((row) => ({ what: row.filename, where: row.where }))} />
           <ReportList title="Poti GPX" tone="ok" rows={(report.gpx ?? []).map((row) => ({ what: row.filename, where: row.where }))} />

@@ -85,3 +85,4 @@
 - [Host import vision](host-import-vision.md) — server-detected crop boxes, model picks; PDF/web/GPX sources; restart API before probing.
 - [Publish failure without a build record](publish-failure-no-build.md) — the failure happened before a build; check quickly, then ask for the exact dialog error.
 - [Cover media modes](cover-media-modes.md) — server-owned cover URLs, empty-mode fallback, SQL edits bypass guest cache.
+- [Import agent learning](import-agent-learning.md) — lessons steer placement only; global; proposals staged, operator-confirmed; placements must follow accepted moves.

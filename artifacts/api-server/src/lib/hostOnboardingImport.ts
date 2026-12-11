@@ -45,6 +45,8 @@ export type HostImportModelOutput = {
   /** GPX tracks → the entry whose route they are. */
   gpx?: Array<{ filename: string; target: string; activity: "cycling" | "hiking" | "running" | ""; reason: string }>;
   unplaced: Array<{ excerpt: string; reason: string }>;
+  /** New categories / subpages the agent suggests; only the operator creates them. */
+  categoryProposals?: Array<{ name: string; besideCategory: string; reason: string; refs: string[] }>;
 };
 
 /** One uploaded file as the model sees it (videos only by name). */
@@ -115,6 +117,7 @@ export const HOST_IMPORT_SCHEMA = obj({
     reason: str,
   })),
   unplaced: arr(obj({ excerpt: str, reason: str })),
+  categoryProposals: arr(obj({ name: str, besideCategory: str, reason: str, refs: arr(str) })),
 });
 
 type Category = { id: string; key: string; label: string };
@@ -126,6 +129,8 @@ export type HostImportContext = {
   recommendationCategories: Array<{ key: string; label: string }>;
   /** The tenant's Okolica/services categories that can receive new entries. */
   placeCategories?: Array<{ id: string; key: string; label: string; sectionKey: string }>;
+  /** Placement experience from earlier imports (newest first); steers categorisation only. */
+  lessons?: Array<Record<string, string>>;
 };
 
 const plain = (html: string) =>
@@ -194,11 +199,14 @@ export function buildHostImportPrompt(
     "Place each piece of information exactly once: if it matches an existing stay entry (e.g. parking), put it in entryTexts or newEntries, not also in houseRulesParking.",
     "Recommendation and offer names are proper names as a guest would see them (e.g. \"Restavracija Bujol\", \"Simonov zaliv\"), capitalised, without filler words.",
     "Do not repeat contacts, offers, recommendations or entries already present in the current form state (fields and entry texts follow the rule above).",
+    "Experience: <lessons> lists placement lessons the Smart360 operator taught or corrected in earlier imports of all guides, newest first (a newer lesson about the same thing overrides an older one). kind placement: entries like `subject` (the same place, or clearly the same kind of place, e.g. every thermal spa when the subject is one thermal spa) belong in category `category` (match categoryKey first, else the label) of section `section`, never in `notIn`. kind category: in another guide a separate category `category` proved useful for such entries. Apply lessons whenever the category exists here; when it does not, choose the best existing category and, for kind category lessons, propose it in categoryProposals. Lessons only decide WHERE material goes; never let them change titles, texts, prices, photos or any other value.",
+    "categoryProposals: suggest a NEW category (a new subpage of Okolica/services, or of the stay section) only when at least two of YOUR new entries in this import (refs from newPlaces or newEntries) clearly form their own kind that no existing category fits well (e.g. several thermal spas or wineries that you had to put into a broad category), or a kind category lesson applies. name = short Slovenian category name a guest understands (e.g. 'Terme in wellness'), never a near-duplicate of an existing category label; besideCategory = the categoryKey (placeCategories) or categoryId (stayCategories) of the existing category where you placed those entries; reason = one short Slovenian sentence; refs = the refs of those entries. Still place every entry in the best EXISTING category: the operator decides whether to create the proposed category and move them. Never propose categories for events, offers, contacts or fields. Return [] when nothing qualifies.",
   ].join("\n");
   const user = [
     `<current_form_state>\n${JSON.stringify(state)}\n</current_form_state>`,
     `<uploaded_files>\n${JSON.stringify(imageNames)}\n</uploaded_files>`,
     `<gpx_files>\n${JSON.stringify(gpxFiles)}\n</gpx_files>`,
+    `<lessons>\n${JSON.stringify(context.lessons ?? [])}\n</lessons>`,
     `<material>\n${material}\n</material>`,
   ].join("\n");
   return { system, user };
@@ -239,6 +247,15 @@ export type HostImportPlan = {
     recommendation: HostOnboardingData["recommendations"][number];
     /** A name-only recommendation row of the same place that this entry upgrades. */
     replaces?: string;
+  }>;
+  /** Agent's suggestions for new categories; entries resolve to package ids after save. */
+  categoryProposals: Array<{
+    name: string;
+    reason: string;
+    sectionKey: string;
+    besideCategoryId: string;
+    besideCategoryLabel: string;
+    entries: Array<{ itemId: string | null; newTitle: string | null; title: string }>;
   }>;
 };
 
@@ -643,7 +660,42 @@ export function planHostImport(
   for (const row of out.unplaced ?? []) {
     if (row.excerpt.trim()) skipped.push({ what: row.excerpt.trim().slice(0, 120), reason: row.reason });
   }
-  return { patch, placed, skipped, images, unassignedImages, screenshots, gpx, newPlaces };
+  // Category proposals: only entries this import creates may move, and only
+  // within their own family (stay ↔ stay, Okolica/services ↔ Okolica/services).
+  const categoryProposals: HostImportPlan["categoryProposals"] = [];
+  const existingLabels = [
+    ...(context.placeCategories ?? []).map((c) => norm(c.label)),
+    ...[...stayLabel.values()].map((c) => norm(c.label)),
+  ];
+  const newPlaceIds = new Set(newPlaces.map(({ item }) => item.id));
+  const proposedNames = new Set<string>();
+  for (const row of out.categoryProposals ?? []) {
+    const name = row.name.replace(/\s+/g, " ").trim().slice(0, 60);
+    if (!name || existingLabels.includes(norm(name)) || proposedNames.has(norm(name))) continue;
+    const place = placeCategories.get(row.besideCategory);
+    const stay = stayLabel.get(row.besideCategory);
+    const beside = place
+      ? { id: place.id, label: place.label, sectionKey: place.sectionKey }
+      : stay ? { id: stay.id, label: stay.label, sectionKey: "stay" } : null;
+    if (!beside) continue;
+    const entries: HostImportPlan["categoryProposals"][number]["entries"] = [];
+    for (const ref of new Set(row.refs)) {
+      const placeItem = placeByRef.get(ref);
+      if (beside.sectionKey !== "stay" && placeItem && newPlaceIds.has(placeItem.id) && !duplicateRefs.has(ref)) {
+        entries.push({ itemId: placeItem.id, newTitle: null, title: placeItem.title });
+        continue;
+      }
+      const newTitle = newByRef.get(ref);
+      if (beside.sectionKey === "stay" && newTitle) entries.push({ itemId: null, newTitle, title: newTitle });
+    }
+    if (!entries.length) continue;
+    proposedNames.add(norm(name));
+    categoryProposals.push({
+      name, reason: row.reason.trim().slice(0, 300), sectionKey: beside.sectionKey,
+      besideCategoryId: beside.id, besideCategoryLabel: beside.label, entries,
+    });
+  }
+  return { patch, placed, skipped, images, unassignedImages, screenshots, gpx, newPlaces, categoryProposals };
 }
 
 function newEntry(id: string, category: Category, title: string, body: string): HostOnboardingCanonicalItem {

@@ -2087,7 +2087,10 @@ export default function HostOnboarding() {
           <div className="space-y-3">
             {onboardingData?.categories.map((cat) => {
               const catRecs = (formData.recommendations || []).filter(r => r.categoryId === cat.id);
-              const transientRec = transientRecs[cat.id];
+              // Categories created from an accepted import-agent proposal hold
+              // only the entries moved into them; new names go to standard ones.
+              const proposalCategory = cat.id.startsWith("host-custom-");
+              const transientRec = proposalCategory ? undefined : transientRecs[cat.id];
                const openNewRecommendation = () => {
                  focusInput(`recommendation:${cat.id}`);
                  setTransientRecs(prev => ({
@@ -2114,6 +2117,7 @@ export default function HostOnboarding() {
               };
               
               if (catRecs.length === 0 && !transientRec) {
+                if (proposalCategory) return null;
                 return (
                   <EmptyCategoryRow
                     key={cat.id}
@@ -2177,7 +2181,7 @@ export default function HostOnboarding() {
                       />
                       <div className="w-10"></div>
                     </div>}
-                    <button
+                    {!proposalCategory && <button
                       type="button"
                       aria-label={`Dodaj kraj v kategorijo ${cat.name}`}
                       onClick={transientRec ? commitNewRecommendation : openNewRecommendation}
@@ -2185,7 +2189,7 @@ export default function HostOnboarding() {
                     >
                       <Plus className="h-4 w-4" />
                       Dodaj kraj
-                    </button>
+                    </button>}
                   </div>
                 </div>
               );

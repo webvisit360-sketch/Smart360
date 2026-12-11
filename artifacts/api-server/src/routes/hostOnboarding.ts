@@ -46,6 +46,8 @@ import {
   createHostOnboardingCategory,
   addHostPackagePlaces,
   hostPlaceCategories,
+  stagedHostPlaceCategories,
+  acceptHostImportCategoryProposal,
   mutateHostPackage,
   resetHostPackage,
   type PackageMutation,
@@ -87,6 +89,15 @@ import {
   type PackageData,
 } from "../lib/hostOnboardingPackage";
 import { transferHostOnboarding } from "../lib/hostOnboardingTransfer";
+import {
+  addImportLesson,
+  deleteImportLesson,
+  lessonDto,
+  lessonsForPrompt,
+  listImportLessons,
+  movePlacements,
+  recordImportPlacements,
+} from "../lib/hostImportLessons";
 import {
   HOST_IMPORT_MAX_IMAGES,
   HOST_IMPORT_MAX_TEXT_CHARS,
@@ -1630,6 +1641,7 @@ router.post(`${OPERATOR_FORM_BASE}/import/ask`, async (req, res): Promise<void> 
   const system = buildChatSystemPrompt(overview, {
     status: current.round.status,
     lastImport: parseLastImport(req.body?.lastImport),
+    lessons: lessonsForPrompt(await listImportLessons()),
   });
   try {
     const result = await hostImportChatModel({ system, messages });
@@ -1655,6 +1667,8 @@ router.post(`${OPERATOR_FORM_BASE}/import/ask`, async (req, res): Promise<void> 
     res.json({
       answer,
       proposal,
+      // Proposed only; »Zapomni si« saves it through …/import/lessons.
+      lesson: result.lesson ?? null,
       cost: { model: HOST_IMPORT_MODEL, inputTokens: result.inputTokens, outputTokens: result.outputTokens, usd: result.costUsd },
     });
   } catch (error) {
@@ -1911,7 +1925,12 @@ router.post(
       data: current.round.draftData,
       contentSections: current.contentSections,
       recommendationCategories: current.categories,
-      placeCategories: await hostPlaceCategories(actor.tenantId),
+      placeCategories: [
+        ...await hostPlaceCategories(actor.tenantId),
+        ...await stagedHostPlaceCategories(actor.tenantId, actor.hostUserId),
+      ],
+      // Experience from earlier imports and operator corrections (all guides).
+      lessons: lessonsForPrompt(await listImportLessons()),
     };
     // Every picture is shown to the model; screenshots get their photo
     // regions detected and outlined so crops are pixel-exact.
@@ -2085,6 +2104,36 @@ router.post(
         imageFailures.push({ what: target.filename, reason: staged.message });
       }
     }
+    // Remember where this import put every new entry: a later operator move
+    // of that entry is a correction the agent learns from.
+    const categoryLabelById = new Map<string, string>([
+      ...current.contentSections.flatMap((section) => section.categories.map((c) => [c.id, c.label] as const)),
+      ...context.placeCategories.map((c) => [c.id, c.label] as const),
+    ]);
+    const createdRows = (after?.round.draftData.canonicalItems ?? []).filter((row) => !created.has(row.id));
+    try {
+      await recordImportPlacements(createdRows.map((row) => ({
+        itemId: row.id,
+        tenantId: actor.tenantId,
+        title: row.title.slice(0, 200),
+        sectionKey: row.sectionKey ?? "stay",
+        categoryKey: row.categoryKey ?? row.categoryId,
+        categoryLabel: categoryLabelById.get(row.categoryId) ?? row.categoryKey ?? "",
+      })).filter((row) => row.title));
+    } catch (error) {
+      req.log.warn({ err: error, tenantId: actor.tenantId }, "host import placements not recorded");
+    }
+    const createdIds = new Set(createdRows.map((row) => row.id));
+    const categoryProposals = plan.categoryProposals.map((proposal) => ({
+      name: proposal.name,
+      reason: proposal.reason,
+      sectionKey: proposal.sectionKey,
+      besideCategoryId: proposal.besideCategoryId,
+      besideCategoryLabel: proposal.besideCategoryLabel,
+      entries: proposal.entries
+        .map((entry) => ({ id: entry.itemId ?? (entry.newTitle ? titleToId.get(entry.newTitle) : undefined), title: entry.title }))
+        .filter((entry): entry is { id: string; title: string } => Boolean(entry.id && createdIds.has(entry.id))),
+    })).filter((proposal) => proposal.entries.length > 0);
     req.log.info({
       tenantId: actor.tenantId, operation: "host_onboarding_import",
       placed: plan.placed.length, skipped: plan.skipped.length,
@@ -2098,6 +2147,7 @@ router.post(
       images: placedImages,
       screenshots: plan.screenshots,
       gpx: placedGpx,
+      categoryProposals,
       read: sources.read,
       unassignedImages: [...plan.unassignedImages, ...imageFailures],
       cost: {
@@ -2109,5 +2159,119 @@ router.post(
     });
   },
 );
+
+// ---------------------------------------------------------------------------
+// Import agent experience (operator-only, shared by every guide). Lessons only
+// steer categorisation; texts, photos and other data are never changed.
+// ---------------------------------------------------------------------------
+const LESSON_SECTIONS = new Set(["stay", "offer", "explore", "services"]);
+
+router.post(`${OPERATOR_FORM_BASE}/import/category-proposal`, async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
+  if (!actor) return;
+  if (!actor.operator) {
+    fail(res, 404, "Not found");
+    return;
+  }
+  const body = (req.body ?? {}) as { name?: unknown; besideCategoryId?: unknown; itemIds?: unknown; reason?: unknown };
+  if (
+    typeof body.name !== "string" || !body.name.trim() || body.name.length > 60 ||
+    typeof body.besideCategoryId !== "string" || !Array.isArray(body.itemIds) ||
+    body.itemIds.length === 0 || body.itemIds.length > 100 ||
+    !body.itemIds.every((id) => typeof id === "string" && id.length <= 100)
+  ) {
+    fail(res, 400, "Neveljaven predlog.");
+    return;
+  }
+  const outcome = await acceptHostImportCategoryProposal(actor.tenantId, actor.hostUserId, {
+    name: body.name, besideCategoryId: body.besideCategoryId, itemIds: body.itemIds as string[],
+  });
+  if (!outcome.ok) {
+    fail(res, outcome.status, outcome.message);
+    return;
+  }
+  const result = outcome.result as {
+    categoryId: string; categoryKey: string; created: boolean; label: string; sectionKey: string; moved: Array<{ id: string; title: string }>;
+  };
+  try {
+    await movePlacements(result.moved.map((row) => row.id), {
+      sectionKey: result.sectionKey, categoryKey: result.categoryKey, categoryLabel: result.label,
+    });
+    await addImportLesson({
+      kind: "category",
+      subject: result.moved.map((row) => row.title).join(", ").slice(0, 200),
+      sectionKey: result.sectionKey,
+      categoryKey: null,
+      categoryLabel: result.label,
+      note: typeof body.reason === "string" ? body.reason : null,
+      source: "proposal",
+      tenantId: actor.tenantId,
+    });
+  } catch (error) {
+    req.log.warn({ err: error, tenantId: actor.tenantId }, "host import proposal lesson not recorded");
+  }
+  req.log.info({ tenantId: actor.tenantId, operation: "host_import_category_proposal", created: result.created, moved: result.moved.length },
+    "Host import category proposal accepted");
+  res.json(result);
+});
+
+router.get(`${OPERATOR_FORM_BASE}/import/lessons`, async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
+  if (!actor) return;
+  if (!actor.operator) {
+    fail(res, 404, "Not found");
+    return;
+  }
+  res.json({ lessons: (await listImportLessons()).map(lessonDto) });
+});
+
+router.post(`${OPERATOR_FORM_BASE}/import/lessons`, async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
+  if (!actor) return;
+  if (!actor.operator) {
+    fail(res, 404, "Not found");
+    return;
+  }
+  const body = (req.body ?? {}) as { subject?: unknown; sectionKey?: unknown; categoryLabel?: unknown; note?: unknown };
+  if (
+    typeof body.subject !== "string" || !body.subject.trim() || body.subject.length > 200 ||
+    typeof body.sectionKey !== "string" || !LESSON_SECTIONS.has(body.sectionKey) ||
+    typeof body.categoryLabel !== "string" || !body.categoryLabel.trim() || body.categoryLabel.length > 80 ||
+    (body.note !== undefined && body.note !== null && (typeof body.note !== "string" || body.note.length > 300))
+  ) {
+    fail(res, 400, "Neveljavno pravilo.");
+    return;
+  }
+  const lesson = await addImportLesson({
+    kind: "placement",
+    subject: body.subject,
+    sectionKey: body.sectionKey,
+    categoryKey: null,
+    categoryLabel: body.categoryLabel,
+    note: typeof body.note === "string" ? body.note : null,
+    source: "operator",
+    tenantId: actor.tenantId,
+  });
+  if (!lesson) {
+    fail(res, 400, "Neveljavno pravilo.");
+    return;
+  }
+  res.json({ lesson: lessonDto(lesson) });
+});
+
+router.delete(`${OPERATOR_FORM_BASE}/import/lessons/:lessonId`, async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
+  if (!actor) return;
+  if (!actor.operator) {
+    fail(res, 404, "Not found");
+    return;
+  }
+  const id = String(req.params["lessonId"] ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !(await deleteImportLesson(id))) {
+    fail(res, 404, "Pravilo ne obstaja.");
+    return;
+  }
+  res.json({ ok: true });
+});
 
 export default router;

@@ -4,10 +4,11 @@ import { Eraser, Loader2, Send } from "lucide-react";
 import { AdminButton as Button } from "@/components/ui/button";
 import { getHostOnboardingQueryKey, getOwnerOnboardingQueryKey } from "@/hooks/use-host-onboarding";
 import { summaryLines, type KeepArea, type Removed } from "./host-form-reset";
+import { LessonCard, type ChatLesson } from "./host-import-lessons";
 
 /** A clearing command the agent prepared; only the operator's click runs it. */
 export type ResetProposal = { keep: KeepArea[]; removed: Removed; state: "open" | "running" | "done" | "cancelled"; error?: string };
-export type ChatMessage = { role: "user" | "assistant"; content: string; proposal?: ResetProposal };
+export type ChatMessage = { role: "user" | "assistant"; content: string; proposal?: ResetProposal; lesson?: ChatLesson };
 
 const KEEP_LABELS: Record<KeepArea, string> = {
   accommodationName: "ime nastanitve",
@@ -85,13 +86,14 @@ export function HostImportChat({
       const body = await res.json() as {
         answer: string;
         proposal: { keep: KeepArea[]; removed: Removed } | null;
+        lesson?: ChatLesson | null;
         cost: { usd: number | null };
       };
       setMessages((prev) => [
         // An unanswered earlier proposal is withdrawn by a newer question.
         ...prev.map((message) => message.proposal?.state === "open"
           ? { ...message, proposal: { ...message.proposal, state: "cancelled" as const } } : message),
-        { role: "assistant", content: body.answer, ...(body.proposal ? { proposal: { ...body.proposal, state: "open" as const } } : {}) },
+        { role: "assistant", content: body.answer, ...(body.proposal ? { proposal: { ...body.proposal, state: "open" as const } } : {}), ...(body.lesson ? { lesson: body.lesson } : {}) },
       ]);
       setCost((prev) => prev + (body.cost.usd ?? 0));
     } catch {
@@ -137,7 +139,7 @@ export function HostImportChat({
 
   return <div className="space-y-3" data-testid="import-chat">
     <p className="text-sm text-[#66716A]">
-      Vprašajte agenta o trenutnem stanju obrazca, na primer kaj še manjka, ali mu naročite čiščenje (npr. »izbriši vse, obdrži ime, telefon in e-pošto«). Agent ob vsakem vprašanju znova prebere obrazec. Sam ničesar ne spremeni: čiščenje pripravi kot predlog, ki ga izvedete s »Potrdi čiščenje«; gradivo dodate pri »Uvoz gradiva«.
+      Vprašajte agenta o trenutnem stanju obrazca, na primer kaj še manjka, ali mu naročite čiščenje (npr. »izbriši vse, obdrži ime, telefon in e-pošto«) ali ga naučite razvrščanja (npr. »terme vedno daj v Wellness«). Agent ob vsakem vprašanju znova prebere obrazec. Sam ničesar ne spremeni: čiščenje pripravi kot predlog, ki ga izvedete s »Potrdi čiščenje«; gradivo dodate pri »Uvoz gradiva«.
     </p>
     <div className="rounded-[10px] border border-[#E8EBE6] bg-[#F4F6F2] p-3 max-h-[46vh] min-h-[160px] overflow-y-auto space-y-3" aria-live="polite" data-testid="import-chat-log">
       {!messages.length && <div className="space-y-2">
@@ -158,6 +160,7 @@ export function HostImportChat({
           onConfirm={() => void confirmReset(index, message.proposal!)}
           onCancel={() => setProposal(index, { state: "cancelled" })}
         />}
+        {message.lesson && <LessonCard tenantId={tenantId} lesson={message.lesson} />}
       </div>)}
       {busy && <div className="flex items-center gap-2 text-sm text-[#66716A]"><Loader2 className="w-4 h-4 animate-spin" />Agent pregleduje obrazec …</div>}
       <div ref={end} />
