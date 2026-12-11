@@ -98,6 +98,12 @@ export const tenantsTable = pgTable("tenants", {
   heroUrl: text("hero_url"),
   livingGuideHeroUrl: text("living_guide_hero_url"),
   tourUrl: text("tour_url"),
+  // Living Guide cover choice. NULL keeps the historic behaviour (tour when
+  // set, otherwise the hero photo). Media live in managed storage only.
+  coverMode: text("cover_mode"),
+  coverVideoUrl: text("cover_video_url"),
+  coverVideoPosterUrl: text("cover_video_poster_url"),
+  coverPhotos: jsonb("cover_photos").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   // Operator-owned guest feature. Only a confirmed publication exposes changes.
   tourRecordingEnabled: boolean("tour_recording_enabled").notNull().default(false),
   phone: text("phone"),
@@ -260,6 +266,10 @@ export const tenantsTable = pgTable("tenants", {
   check(
     "tenants_notification_channel_enum_v1",
     sql`${t.notificationChannel} IN ('email','whatsapp')`,
+  ),
+  check(
+    "tenants_cover_mode_valid",
+    sql`${t.coverMode} IS NULL OR ${t.coverMode} IN ('tour', 'video', 'photos')`,
   ),
   check("tenants_landing_text_mode_check", sql`${t.landingTextMode} IN ('auto', 'light', 'dark')`),
 ]);

@@ -314,6 +314,8 @@ export const ADMIN_ROUTE_REGISTRY: RouteSpec[] = [
   { method: "post", path: "/admin/tenants/:id/hero/upload", binding: OP_T_ID },
   { method: "post", path: "/admin/tenants/:id/living-guide-hero/upload", binding: OP_T_ID },
   { method: "post", path: "/admin/tenants/:id/logo/upload", binding: OP_T_ID },
+  { method: "post", path: "/admin/tenants/:id/cover-video/upload", binding: OP_T_ID },
+  { method: "post", path: "/admin/tenants/:id/cover-photos/upload", binding: OP_T_ID },
 
   // ── Owner tooling ────────────────────────────────────────────────────────
   { method: "get", path: "/admin/storage/usage", binding: OWNER },
@@ -390,7 +392,8 @@ export const SELF_SERVICE_TENANT_WRITABLE_FIELDS = [
   ...HOST_TENANT_WRITABLE_FIELDS,
   "customDomain", "name", "subtitle", "address", "mapQuery", "mapUrl",
   "latitude", "longitude", "logoUrl", "logoSquareUrl", "heroUrl",
-  "livingGuideHeroUrl", "tourUrl", "tourRecordingEnabled", "bgColor", "theme",
+  "livingGuideHeroUrl", "tourUrl", "coverMode", "coverVideoUrl", "coverPhotos",
+  "tourRecordingEnabled", "bgColor", "theme",
   "guestDesign", "simplePalette", "simpleBaseColor", "simpleDynamicBackground", "systemTileVisibility",
   "guestUiMode", "coverTitle", "coverSubtitle", "coverTitleSize",
   "coverTitleOpacity", "coverTextColor", "landingTextMode", "coverSubSize", "coverSubOpacity",

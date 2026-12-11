@@ -5211,6 +5211,14 @@ components:
         heroUrl: { type: ["string", "null"] }
         livingGuideHeroUrl: { type: ["string", "null"] }
         tourUrl: { type: ["string", "null"] }
+        coverMode:
+          type: ["string", "null"]
+          description: Living Guide cover; null keeps the historic tour-or-hero behaviour
+        coverVideoUrl: { type: ["string", "null"] }
+        coverVideoPosterUrl: { type: ["string", "null"] }
+        coverPhotos:
+          type: array
+          items: { type: string }
         tourRecordingEnabled:
           type: boolean
           default: false
@@ -5402,6 +5410,15 @@ components:
         heroUrl: { type: ["string", "null"] }
         livingGuideHeroUrl: { type: ["string", "null"] }
         tourUrl: { type: ["string", "null"] }
+        coverMode:
+          type: ["string", "null"]
+        coverVideoUrl:
+          type: ["string", "null"]
+          description: Only null (remove the uploaded cover video); uploads use the dedicated endpoint
+        coverPhotos:
+          type: array
+          items: { type: string }
+          description: Reorder or remove already uploaded cover photos; new photos use the upload endpoint
         tourRecordingEnabled: { type: boolean }
         phone: { type: ["string", "null"] }
         whatsapp: { type: ["string", "null"] }

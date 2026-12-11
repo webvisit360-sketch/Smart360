@@ -8,7 +8,8 @@ import { promisify } from "node:util";
 import { writeFile, readFile, rm, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { COVER_PHOTOS_MAX } from "../lib/tenantCover";
 import {
   db,
   itemsTable,
@@ -900,6 +901,108 @@ async function handleTenantImageUpload(
     ...(warning ? { warning } : {}),
   });
 }
+
+// ---------------------------------------------------------------------------
+// POST /admin/tenants/:id/cover-video/upload  — Living Guide cover video
+//   (replaces the previous one; same transcode pipeline as entry videos).
+// POST /admin/tenants/:id/cover-photos/upload — appends one cover slideshow
+//   photo. Reorder/removal goes through PATCH /admin/tenants/:id (subset only).
+// ---------------------------------------------------------------------------
+async function handleTenantCoverUpload(
+  req: import("express").Request,
+  res: import("express").Response,
+  kind: "video" | "photo",
+): Promise<void> {
+  const tenantId = String(req.params["id"] ?? "");
+  if (!req.file) {
+    res.status(400).json({ error: "file is required" });
+    return;
+  }
+  const [tenant] = await db
+    .select({
+      id: tenantsTable.id,
+      slug: tenantsTable.slug,
+      name: tenantsTable.name,
+      quotaBytes: tenantsTable.mediaQuotaBytes,
+      coverPhotos: tenantsTable.coverPhotos,
+    })
+    .from(tenantsTable)
+    .where(eq(tenantsTable.id, tenantId));
+  if (!tenant) {
+    res.status(404).json({ error: "Tenant not found" });
+    return;
+  }
+  const isVideo = isVideoUpload(req.file);
+  if (kind === "video" && !isVideo) {
+    res.status(400).json({ error: "Izberite video (mp4, webm ali mov)." });
+    return;
+  }
+  if (kind === "photo" && isVideo) {
+    res.status(400).json({ error: "Za diaprojekcijo izberite fotografijo, ne videa." });
+    return;
+  }
+  if (kind === "photo" && (tenant.coverPhotos ?? []).length >= COVER_PHOTOS_MAX) {
+    res.status(400).json({ error: `Prva stran ima lahko največ ${COVER_PHOTOS_MAX} fotografij.` });
+    return;
+  }
+  const admission = await admitTenantUpload(tenant.id, tenant.quotaBytes, req.file.size);
+  if (!admission.ok) {
+    res.status(400).json({
+      error: `Prostor za medije te namestitve je poln (${formatGb(admission.usedBytes)} od ${formatGb(admission.quotaBytes)}). Novo nalaganje ni mogoče — povečajte kvoto.`,
+    });
+    return;
+  }
+  res.once("finish", admission.release);
+  const base = `${randomUUID()}-prva-stran`;
+  const stored = await storeItemMediaFile(tenant.slug, base, req.file, false);
+  if (!stored.ok) {
+    if (stored.status >= 500) req.log.error({ err: stored.cause }, "tenant cover upload failed");
+    res.status(stored.status).json({ error: stored.error });
+    return;
+  }
+  invalidateMediaUsage();
+  const draftFlags = {
+    hasUnpublishedChanges: true,
+    ...(req.actor?.kind === "host" ? {} : { operatorDraftPending: true }),
+  };
+  const [updated] = kind === "video"
+    ? await db.update(tenantsTable)
+      .set({ coverVideoUrl: stored.url, coverVideoPosterUrl: stored.posterUrl, ...draftFlags })
+      .where(eq(tenantsTable.id, tenant.id))
+      .returning({ coverVideoUrl: tenantsTable.coverVideoUrl, coverVideoPosterUrl: tenantsTable.coverVideoPosterUrl, coverPhotos: tenantsTable.coverPhotos })
+    : await db.update(tenantsTable)
+      // Atomic append; the length guard also holds under parallel uploads.
+      .set({ coverPhotos: sql`${tenantsTable.coverPhotos} || jsonb_build_array(${stored.url}::text)`, ...draftFlags })
+      .where(and(eq(tenantsTable.id, tenant.id), sql`jsonb_array_length(${tenantsTable.coverPhotos}) < ${COVER_PHOTOS_MAX}`))
+      .returning({ coverVideoUrl: tenantsTable.coverVideoUrl, coverVideoPosterUrl: tenantsTable.coverVideoPosterUrl, coverPhotos: tenantsTable.coverPhotos });
+  if (!updated) {
+    res.status(400).json({ error: `Prva stran ima lahko največ ${COVER_PHOTOS_MAX} fotografij.` });
+    return;
+  }
+  await logChange({
+    tenantId: tenant.id,
+    tenantName: tenant.name,
+    action: kind === "video" ? "replace" : "create",
+    entity: kind === "video" ? "cover-video" : "cover-photo",
+    detail: kind === "video" ? "Cover video replaced" : "Cover photo added",
+    summary: `${kind === "video" ? "Zamenjan video prve strani" : "Dodana fotografija prve strani"} · ${tenant.name.replace(/\s+/g, " ").trim().slice(0, 120)}`,
+  });
+  res.status(200).json(updated);
+}
+
+router.post(
+  "/admin/tenants/:id/cover-video/upload",
+  requireAdmin,
+  upload.single("file"),
+  (req, res): Promise<void> => handleTenantCoverUpload(req, res, "video"),
+);
+
+router.post(
+  "/admin/tenants/:id/cover-photos/upload",
+  requireAdmin,
+  upload.single("file"),
+  (req, res): Promise<void> => handleTenantCoverUpload(req, res, "photo"),
+);
 
 router.post(
   "/admin/tenants/:id/hero/upload",

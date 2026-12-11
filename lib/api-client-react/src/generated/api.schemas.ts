@@ -2479,6 +2479,16 @@ export interface TenantBase {
   livingGuideHeroUrl?: string | null;
   /** @nullable */
   tourUrl?: string | null;
+  /**
+     * Living Guide cover; null keeps the historic tour-or-hero behaviour
+     * @nullable
+     */
+  coverMode?: string | null;
+  /** @nullable */
+  coverVideoUrl?: string | null;
+  /** @nullable */
+  coverVideoPosterUrl?: string | null;
+  coverPhotos?: string[];
   /** Operator-controlled free tour recording; published guests read only the snapshot. Older snapshots default to false. */
   tourRecordingEnabled?: boolean;
   /** @nullable */
@@ -2813,6 +2823,15 @@ export interface TenantUpdate {
   livingGuideHeroUrl?: string | null;
   /** @nullable */
   tourUrl?: string | null;
+  /** @nullable */
+  coverMode?: string | null;
+  /**
+     * Only null (remove the uploaded cover video); uploads use the dedicated endpoint
+     * @nullable
+     */
+  coverVideoUrl?: string | null;
+  /** Reorder or remove already uploaded cover photos; new photos use the upload endpoint */
+  coverPhotos?: string[];
   tourRecordingEnabled?: boolean;
   /** @nullable */
   phone?: string | null;

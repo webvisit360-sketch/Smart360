@@ -1,7 +1,7 @@
 import { GuideBackCircle } from "./GuideHeaderControls";
 import { useState, useLayoutEffect, useRef, type ReactNode } from "react";
 import { usePullClose } from "./use-pull-close";
-import { virtualTourEmbedUrl } from "@/lib/virtual-tour";
+import { CoverMediaLayer, coverInkSource, resolveGuestCover, useCoverSlide } from "../cover-media";
 import { simpleCopy } from "./simple-copy";
 import { SimpleIcon } from "./simple-icons";
 import { simpleHeroUrl, simpleLabelSize, type SimpleSection, type SimpleTile } from "./simple-tiles";
@@ -19,13 +19,15 @@ export function SimpleCoverView({
   const title = tenant.coverTitle || tenant.name;
   const focus = `${tenant.heroFocusX ?? 50}% ${tenant.heroFocusY ?? 50}%`;
   const hero = simpleHeroUrl(tenant);
-  const tourUrl = virtualTourEmbedUrl(tenant.tourUrl);
+  const cover = resolveGuestCover(tenant, hero);
+  const tourUrl = cover.kind === "tour" ? cover.url : null;
+  const slide = useCoverSlide(cover.kind === "photos" ? cover.urls.length : 0);
   const [walkRevision, setWalkRevision] = useState(0);
-  const { rootRef, ink } = useLandingInk(tourUrl ? undefined : hero, ".lgs-small, .lgs-land h1, .lgs-adr", `${lang}:${title}:${tenant.address}:${focus}`, tenant.landingTextMode);
+  const { rootRef, ink } = useLandingInk(coverInkSource(cover, slide), ".lgs-small, .lgs-land h1, .lgs-adr", `${lang}:${title}:${tenant.address}:${focus}:${cover.kind}:${slide}`, tenant.landingTextMode);
   return (
     <section ref={rootRef} data-landing-ink={ink} className="lgs-cover" aria-label={title} data-testid="screen-simple-cover">
       <div className="lgs-hero">
-        {tourUrl ? <iframe key={`${tourUrl}:${walkRevision}`} src={tourUrl} title={title} scrolling="no" loading="eager" /> : hero && <img src={hero} alt="" fetchPriority="high" decoding="async" style={{ objectPosition: focus }} />}
+        {tourUrl ? <iframe key={`${tourUrl}:${walkRevision}`} src={tourUrl} title={title} scrolling="no" loading="eager" /> : cover.kind === "hero" ? (hero && <img src={hero} alt="" fetchPriority="high" decoding="async" style={{ objectPosition: focus }} />) : <CoverMediaLayer cover={cover} slide={slide} />}
       </div>
       {tourUrl && <WalkResetControl lang={lang} onReset={() => setWalkRevision(n => n + 1)} />}
       <LandingFlagColumn lang={lang} onSelect={onLanguage} />

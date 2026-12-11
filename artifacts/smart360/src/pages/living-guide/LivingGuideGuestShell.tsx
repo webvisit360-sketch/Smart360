@@ -1,3 +1,4 @@
+import { CoverMediaLayer, coverInkSource, resolveGuestCover, useCoverSlide } from "./cover-media";
 import { GUIDE_LANGUAGES } from "@workspace/guide-languages";
 import { useLandingInk } from "./use-landing-ink";
 import { startOuterShadowStrip } from "./simple/strip-outer-shadows";
@@ -97,7 +98,6 @@ import {
   rememberGuestIdentity,
   rememberOrderPassword,
 } from "./living-guide-orders";
-import { virtualTourEmbedUrl } from "@/lib/virtual-tour";
 import { WalkResetControl, hasLandingScreen } from "./simple/GuideHeaderControls";
 import { usePwaLaunch } from "@/hooks/use-pwa-launch";
 import { hasActiveTourView } from "@/lib/active-tour-views";
@@ -2575,9 +2575,11 @@ function Starfield({ theme }: { theme: LivingTheme }) {
 
 function CoverView({ tenant, lang, t, onOpen, onSearch, onSelectLanguage }: { tenant: any; lang: string; t: UiTranslator; onOpen: () => void; onSearch: () => void; onSelectLanguage: (lang: string) => void; }) {
   const title = tenant.coverTitle || tenant.name;
-  const tourUrl = virtualTourEmbedUrl(tenant.tourUrl);
+  const cover = resolveGuestCover(tenant);
+  const tourUrl = cover.kind === "tour" ? cover.url : null;
+  const slide = useCoverSlide(cover.kind === "photos" ? cover.urls.length : 0);
   const [walkRevision, setWalkRevision] = useState(0);
-  const { rootRef, ink } = useLandingInk(tourUrl ? undefined : tenant.livingGuideHeroUrl || tenant.heroUrl, ".lg2-cover-mast", `${lang}:${title}:${tenant.address}:${tenant.coverSubtitle}:${tenant.heroFocusX}:${tenant.heroFocusY}`, tenant.landingTextMode);
+  const { rootRef, ink } = useLandingInk(coverInkSource(cover, slide), ".lg2-cover-mast", `${lang}:${title}:${tenant.address}:${tenant.coverSubtitle}:${tenant.heroFocusX}:${tenant.heroFocusY}:${cover.kind}:${slide}`, tenant.landingTextMode);
 
   return (
     <section ref={rootRef} data-landing-ink={ink} className="lg2-view lg2-cover is-on" style={simplePaletteStyle(resolveSimplePalette(tenant.simplePalette, tenant.simpleBaseColor)) as CSSProperties} aria-label={title} data-testid="screen-cover">
@@ -2590,8 +2592,10 @@ function CoverView({ tenant, lang, t, onOpen, onSearch, onSelectLanguage }: { te
             loading="eager"
             title={title}
           />
+        ) : cover.kind === "hero" ? (
+          cover.url && <img src={cover.url} alt="" fetchPriority="high" decoding="async" style={imageStyle(tenant.heroMedia, tenant)} />
         ) : (
-          (tenant.livingGuideHeroUrl || tenant.heroUrl) && <img src={tenant.livingGuideHeroUrl || tenant.heroUrl} alt="" fetchPriority="high" decoding="async" style={imageStyle(tenant.heroMedia, tenant)} />
+          <CoverMediaLayer cover={cover} slide={slide} />
         )}
       </div>
       {tourUrl && <WalkResetControl lang={lang} trend onReset={() => setWalkRevision(n => n + 1)} />}

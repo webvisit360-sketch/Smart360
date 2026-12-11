@@ -84,6 +84,7 @@ import {
 import { hasTenantAdminChanges } from "../lib/guestPublishState";
 import { alignTenantSkeleton } from "../lib/tenantSkeletonAlignment";
 import { requireOperator } from "../lib/actorGate";
+import { coverPatchSideEffects, validateCoverPatch } from "../lib/tenantCover";
 import {
   changeTenantManagementMode,
   isManagementMode,
@@ -171,7 +172,7 @@ function auditTenantName(name: string): string {
 const tenantSettingCategories: ReadonlyArray<readonly [readonly string[], string]> = [
   [["slug", "name", "subtitle", "rating", "reviewsCount"], "osnovni podatki"],
   [["customDomain"], "povezava z domeno"],
-  [["logoUrl", "logoSquareUrl", "heroUrl", "livingGuideHeroUrl", "tourUrl", "tourRecordingEnabled"], "predstavitev in podoba"],
+  [["logoUrl", "logoSquareUrl", "heroUrl", "livingGuideHeroUrl", "tourUrl", "coverMode", "coverVideoUrl", "coverVideoPosterUrl", "coverPhotos", "tourRecordingEnabled"], "predstavitev in podoba"],
   [["phone", "whatsapp", "viber", "instagram", "email"], "kontaktni podatki"],
   [["orderNotifyEmail", "messageNotifyEmail", "notificationChannel", "notificationWhatsappPhone"], "obvestila"],
   [["orderPassword"], "dostop do naročil"],
@@ -709,6 +710,11 @@ router.patch("/admin/tenants/:id", async (req, res): Promise<void> => {
       return;
     }
   }
+  const coverError = validateCoverPatch(requestData, before);
+  if (coverError) {
+    res.status(400).json({ error: coverError });
+    return;
+  }
   const newSlug = (parsed.data as Record<string, unknown>)["slug"];
   if (typeof newSlug === "string" && newSlug !== before.slug) {
     const verdict = await checkSlugAvailability(newSlug, id);
@@ -731,8 +737,12 @@ router.patch("/admin/tenants/:id", async (req, res): Promise<void> => {
     longitude: _longitude,
     ...restData
   } = parsed.data;
-  const updateData: Record<string, unknown> = { ...restData };
+  const updateData: Record<string, unknown> = { ...restData, ...coverPatchSideEffects(requestData) };
   delete updateData["slug"];
+  // Unchanged video URL in a full-form save is a no-op, not a rewrite.
+  if (updateData["coverVideoUrl"] !== undefined && updateData["coverVideoUrl"] !== null) {
+    delete updateData["coverVideoUrl"];
+  }
   // Empty input is omission, never a delete command.
   if (requestedWhatsappPhone !== undefined) {
     if (trimmedWhatsappPhone) updateData["notificationWhatsappPhone"] = trimmedWhatsappPhone;

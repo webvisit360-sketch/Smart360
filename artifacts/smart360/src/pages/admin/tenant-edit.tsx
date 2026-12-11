@@ -1,3 +1,4 @@
+import { AdminCoverMedia } from "@/components/admin/admin-cover-media";
 import { useGetPublicTenant, useGetTenant, useUpdateTenant, useRenewTenant, useListTenantRenewals, useListTenantChangelog, useListTenantOverview, useGetTenantNotificationConfiguration, usePreviewTenantPublication, getPreviewTenantPublicationQueryKey, getGetTenantQueryKey, getListTenantsQueryKey, getListTenantRenewalsQueryKey, getGetAdminOverviewQueryKey, getListTenantChangelogQueryKey, getListTenantOverviewQueryKey, getGetTenantNotificationConfigurationQueryKey } from "@workspace/api-client-react";
 import { useRoute, useLocation } from "wouter";
 import { Loader2, RefreshCcw, Upload, ImageIcon, UserRoundCog } from "lucide-react";
@@ -225,6 +226,7 @@ export default function AdminTenantEdit() {
     latitude: "",
     longitude: "",
     tourUrl: "",
+    coverMode: null as "tour" | "video" | "photos" | null,
     tourRecordingEnabled: false,
     systemTileVisibility: normalizeSystemTileVisibility(null) as Record<string, boolean>,
     heroUrl: "",
@@ -538,6 +540,7 @@ export default function AdminTenantEdit() {
         latitude: tenant.latitude?.toString() ?? "",
         longitude: tenant.longitude?.toString() ?? "",
         tourUrl: tenant.tourUrl || "",
+        coverMode: (tenant.coverMode as "tour" | "video" | "photos" | null | undefined) ?? null,
         tourRecordingEnabled: tenant.tourRecordingEnabled ?? false,
         systemTileVisibility: normalizeSystemTileVisibility(tenant.systemTileVisibility),
         heroUrl: tenant.heroUrl || "",
@@ -1136,7 +1139,13 @@ export default function AdminTenantEdit() {
                   <Label>URL naslovnične (Hero) fotografije</Label>
                   <Input value={formData.heroUrl} onChange={e => setFormData({ ...formData, heroUrl: e.target.value })} />
                 </div>}
-                {permissions.canManageContent && <div className="col-span-2 space-y-2">
+                {permissions.canManageContent && <AdminCoverMedia
+                  tenant={tenant}
+                  id={id}
+                  mode={formData.coverMode}
+                  onModeChange={(coverMode) => setFormData((previous) => ({ ...previous, coverMode }))}
+                  tourField={
+                <div className="space-y-2">
                   <Label>Virtualni sprehod</Label>
                   <Textarea
                     className="min-h-[96px]"
@@ -1167,7 +1176,9 @@ export default function AdminTenantEdit() {
                     }
                     return null;
                   })()}
-                </div>}
+                </div>
+                  }
+                />}
                 {permissions.canManageContent && <div className="col-span-2 flex items-center justify-between gap-4 rounded-xl border p-4">
                   <div>
                     <Label htmlFor="tour-recording-enabled">SNEMANJE TUR</Label>

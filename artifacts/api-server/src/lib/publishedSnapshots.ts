@@ -115,6 +115,8 @@ const fieldLabels: Record<string, string> = {
   address: "Naslov namestitve", website: "Spletna stran", languages: "Jeziki", theme: "Tema",
   isVisible: "Vidnost", position: "Vrstni red", distanceMeters: "Razdalja", duration: "Trajanje",
   hours: "Odpiralni čas", noteText: "Opomba", mapUrl: "Lokacija", tourUrl: "Virtualni ogled",
+  coverMode: "Prva stran", coverVideoUrl: "Video prve strani", coverVideoPosterUrl: "Video prve strani",
+  coverPhotos: "Fotografije prve strani",
   tourRecordingEnabled: "SNEMANJE TUR",
   eventSchedule: "Termin",
 };

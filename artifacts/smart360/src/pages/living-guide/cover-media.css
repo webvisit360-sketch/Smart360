@@ -1,0 +1,21 @@
+/* Living Guide cover slideshow / video (both designs). */
+.lg-cover-slide,
+.lg-cover-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 50%;
+  display: block;
+}
+.lg-cover-slide {
+  opacity: 0;
+  transition: opacity 1.2s ease;
+}
+.lg-cover-slide.is-on { opacity: 1; }
+.lg-cover-video { background: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lg-cover-slide { transition: none; }
+}

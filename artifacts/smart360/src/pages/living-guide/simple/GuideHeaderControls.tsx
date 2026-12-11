@@ -1,11 +1,12 @@
 import type { CSSProperties } from "react";
-import { virtualTourEmbedUrl } from "@/lib/virtual-tour";
+import { resolveGuestCover } from "../cover-media";
 import { FlagImage } from "./LanguageFlags";
 import { simpleCopy } from "./simple-copy";
 import { resolveSimplePalette, simplePaletteStyle } from "./simple-palette";
 
 export function hasLandingScreen(tenant: any): boolean {
-  return Boolean(virtualTourEmbedUrl(tenant?.tourUrl) || tenant?.livingGuideHeroUrl?.trim() || tenant?.heroUrl?.trim());
+  const cover = resolveGuestCover(tenant);
+  return cover.kind !== "hero" || Boolean(tenant?.livingGuideHeroUrl?.trim() || tenant?.heroUrl?.trim());
 }
 
 export function ReturnArrow() {

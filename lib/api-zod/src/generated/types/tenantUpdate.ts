@@ -34,6 +34,15 @@ export interface TenantUpdate {
   livingGuideHeroUrl?: string | null;
   /** @nullable */
   tourUrl?: string | null;
+  /** @nullable */
+  coverMode?: string | null;
+  /**
+     * Only null (remove the uploaded cover video); uploads use the dedicated endpoint
+     * @nullable
+     */
+  coverVideoUrl?: string | null;
+  /** Reorder or remove already uploaded cover photos; new photos use the upload endpoint */
+  coverPhotos?: string[];
   tourRecordingEnabled?: boolean;
   /** @nullable */
   phone?: string | null;

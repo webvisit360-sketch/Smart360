@@ -45,6 +45,7 @@ export async function duplicateProject(sourceId: string, name: string, slug: str
       // Reject unsupported media instead of silently retaining shared files.
       const directUrls = [...media.flatMap(row => [row.url, row.posterUrl]),
         tenant.heroUrl, tenant.livingGuideHeroUrl, tenant.logoUrl, tenant.logoSquareUrl,
+        tenant.coverVideoUrl, tenant.coverVideoPosterUrl, ...(tenant.coverPhotos ?? []),
         ...sections.map(row => row.imageUrl)].filter(Boolean) as string[];
       // Rich text and translated rich text can also contain uploaded media.
       // Never preserve an unmanaged embedded image as a shared reference.

@@ -77,7 +77,7 @@ export function collectStorageReferenceKeys(value: unknown, keys = new Set<strin
  * Every "slug/file" pair referenced by any DB row, across ALL tenants.
  * MUST cover every column that can hold a storage URL — media.url,
  * media.posterUrl, sections.imageUrl,
- * tenants.heroUrl/livingGuideHeroUrl/logoUrl/logoSquareUrl,
+ * tenants.heroUrl/livingGuideHeroUrl/logoUrl/logoSquareUrl/cover video+poster/coverPhotos,
  * plus free-text columns that may EMBED storage URLs (items.body,
  * items.noteText, translations.value). A column missed here means cleanup
  * deletes live files. When adding a new *_url or rich-text column anywhere
@@ -95,6 +95,9 @@ async function getReferencedKeys(): Promise<Set<string>> {
         livingGuideHeroUrl: tenantsTable.livingGuideHeroUrl,
         logoUrl: tenantsTable.logoUrl,
         logoSquareUrl: tenantsTable.logoSquareUrl,
+        coverVideoUrl: tenantsTable.coverVideoUrl,
+        coverVideoPosterUrl: tenantsTable.coverVideoPosterUrl,
+        coverPhotos: tenantsTable.coverPhotos,
       })
       .from(tenantsTable),
     // Include expired and soft-deleted entries: removal from guest visibility
@@ -134,6 +137,9 @@ async function getReferencedKeys(): Promise<Set<string>> {
     add(t.livingGuideHeroUrl);
     add(t.logoUrl);
     add(t.logoSquareUrl);
+    add(t.coverVideoUrl);
+    add(t.coverVideoPosterUrl);
+    for (const url of t.coverPhotos ?? []) add(url);
     // The PWA manifest serves <id>-ikona-{512,192,maskable-512,180}.png next
     // to the referenced -kvadrat.png — keep the whole icon family alive.
     const sq = refKeyFromUrl(t.logoSquareUrl);
