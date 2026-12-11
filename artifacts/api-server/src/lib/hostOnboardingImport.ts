@@ -167,7 +167,7 @@ export function buildHostImportPrompt(
     placeEntries: (d.canonicalItems ?? [])
       .filter((row) => ["explore", "services"].includes(row.sectionKey) && row.categoryKey !== "events")
       .map((row) => ({
-        itemId: row.id, categoryKey: row.categoryKey, title: row.title, hasGpx: Boolean(row.gpxRoute),
+        itemId: row.id, categoryKey: row.categoryKey, title: row.title, hasText: Boolean(plain(row.body)), hasGpx: Boolean(row.gpxRoute),
         hasPhoto: (d.media ?? []).some((media) => media.itemId === row.id),
       })),
   };
@@ -180,7 +180,7 @@ export function buildHostImportPrompt(
     "contacts: people/phone numbers guests should call about the accommodation itself (event contacts belong in that event's description). offers: things the host sells or rents, with price text exactly as written, categoryId from offerCategories (use the best match; empty string if none fits).",
     "events: everything happening on dates (markets, concerts, fairs, exhibitions, New Year's Eve...). One event per distinct happening; date YYYY-MM-DD = its first (or next) date, time HH:MM = its start or empty. description: plain-text guest details taken from the material: all further dates and opening times, date ranges (e.g. 'Na ogled od 11. 12. 2026 do 5. 1. 2027'), end time (also after midnight), performers, location, price, and contact people/phones for that event. Extra dates, intervals or contacts of an event that is already in the current form state go into a new events row with exactly the same name and date as the existing one; its description is added to the existing details, so include only details that are not already in that event's description. Never put event information into unplaced. Exception: in '--- Seznam ...' and '--- Podstran ...' blocks (a crawled listing of tours/places), event teasers are website chrome (sidebar, news, calendar boxes): ignore them completely, do not import or report them, unless the listing's own subpages are themselves events.",
     "recommendations: places nearby the host recommends (restaurants, beaches, trips, shops...), categoryKey from recommendationCategories, name only, when the material says nothing more about them.",
-    "newPlaces: a nearby place, tour or trail that the material DESCRIBES (typically each '--- Podstran ...' of a listing: a bike tour, hiking trail, sight, museum...). One row per subpage/subject; never merge several tours into one row and never skip one. ref = short unique id you choose (e.g. p1); categoryKey from placeCategories (bike tours → the cycling category, hiking/walking trails → the hiking category, otherwise the best match); title = its proper name as on the page, proofread, without a site's technical numbering suffix (e.g. 'Rotunda-8' → 'Rotunda'; keep a number that is part of the real name such as 'EuroVelo 13'); body = plain-text guest description from the material in paragraphs separated by blank lines: route (e.g. 'Moravske Toplice – Noršinci – Martjanci'), length, elevation gain, surface, what to see, suitability, marking; difficulty = difficulty as written (e.g. 'lahka (T1)') or empty; duration = time as written or empty. Never write the road distance from the accommodation. A place in newPlaces is not also listed in recommendations. Never duplicate: a place already in placeEntries (the same place or tour, even if spelled differently, shortened, with or without a translation in parentheses or a number suffix) is not returned in newPlaces again; its GPX may go to its itemId only when hasGpx=false and its photo only when hasPhoto=false. A place that exists only as a name in recommendations IS returned in newPlaces (title = that existing name exactly): the server upgrades that row with the description, photo and GPX.",
+    "newPlaces: a nearby place, tour or trail that the material DESCRIBES (typically each '--- Podstran ...' of a listing: a bike tour, hiking trail, sight, museum...). One row per subpage/subject; never merge several tours into one row and never skip one. ref = short unique id you choose (e.g. p1); categoryKey from placeCategories (bike tours → the cycling category, hiking/walking trails → the hiking category, otherwise the best match); title = its proper name as on the page, proofread, without a site's technical numbering suffix (e.g. 'Rotunda-8' → 'Rotunda'; keep a number that is part of the real name such as 'EuroVelo 13'); body = plain-text guest description from the material in paragraphs separated by blank lines: route (e.g. 'Moravske Toplice – Noršinci – Martjanci'), length, elevation gain, surface, what to see, suitability, marking; difficulty = difficulty as written (e.g. 'lahka (T1)') or empty; duration = time as written or empty. Never write the road distance from the accommodation. A place in newPlaces is not also listed in recommendations. Never duplicate: a place already in placeEntries (the same place or tour, even if spelled differently, shortened, with or without a translation in parentheses or a number suffix) is returned in newPlaces with title = that entry's title exactly (never as a second entry): the server never duplicates it, it only fills what the entry lacks (text when hasText=false, photo when hasPhoto=false, GPX when hasGpx=false) and keeps everything it already has. A place that exists only as a name in recommendations IS returned in newPlaces (title = that existing name exactly): the server upgrades that row with the description, photo and GPX.",
     "entryTexts: text for an EXISTING stay entry (itemId from stayEntries) that has hasText=false and whose topic matches the material. Plain text, paragraphs separated by blank lines.",
     "newEntries: house information that matches a stayCategory but no existing entry; ref is a short unique id you choose (e.g. n1), categoryId from stayCategories.",
     "You see every uploaded image after its [Slika] header (videos are listed by filename only). Read them like a person: screenshots of web pages, booking listings, social posts, chats, flyers, menus, price lists and PDF pages are material exactly like pasted text, so sort everything they say into fields, contacts, offers, events, recommendations and entries.",
@@ -512,6 +512,13 @@ export function planHostImport(
     if (match?.item) {
       placeByRef.set(row.ref, match.item);
       duplicateRefs.add(row.ref);
+      const body = row.body.trim().slice(0, 6000);
+      // An existing entry without text gets the described text (fill-only).
+      if (body && !plain(match.item.body) && !canonical.some((entry) => entry.id === match.item!.id)) {
+        canonical.push({ ...match.item, body: paragraphsToHtml(body) });
+        placed.push({ what: match.item.title || match.name, where: `Besedilo obstoječega vnosa v Okolici → ${category.label}` });
+        continue;
+      }
       skipped.push({ what: title, reason: `Vnos »${match.item.title || match.name}« v »${category.label}« že obstaja; uvoz ga ne podvoji (doda le manjkajočo fotografijo ali pot GPX).` });
       continue;
     }
@@ -540,6 +547,7 @@ export function planHostImport(
       where: match?.recId ? `Dopolnjeno priporočilo v Okolici → ${category.label} (opis, fotografija, pot)` : `Nov vnos v Okolici → ${category.label}`,
     });
   }
+  if (canonical.length) patch.canonicalItems = canonical;
   if (newPlaces.length && patch.recommendations) {
     // A described place replaces the same name-only recommendation.
     const kept = patch.recommendations.filter((row, index) =>

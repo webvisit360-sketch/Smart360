@@ -182,7 +182,8 @@ test("re-import: a place the guide already holds is not added; a name-only row i
   }, []);
   // The package lists guide places too, so the plan already skips it.
   assert.deepEqual(plan.newPlaces.map((row) => row.item.title), ["Trgovina iz čakalne vrste"]);
-  assert.match(plan.skipped.map((row) => row.what).join("|"), /Pot ob Muri-3/);
+  // The empty guide place is filled with the text instead of duplicated.
+  assert.ok(plan.placed.some((row) => row.what === "Pot ob Muri (Mura)" && row.where.startsWith("Besedilo obstoječega vnosa")));
   assert.equal(plan.newPlaces[0]!.replaces, "queue-hint-stable");
   // Server-side fallback: a place proposed while the guide already holds it is dropped.
   const proposed = planHostImport({
@@ -206,4 +207,51 @@ test("re-import: a place the guide already holds is not added; a name-only row i
   assert.deepEqual(data.recommendations.filter((row) => row.id === upgradedId).map((row) => row.name), ["Trgovina iz čakalne vrste"]);
   assert.equal(data.canonicalItems!.find((row) => row.id === upgradedId)?.body, "<p>Odprto vsak dan.</p>");
   assert.ok(!data.canonicalItems!.some((row) => row.id === proposed.newPlaces[0]!.item.id), "guide place not duplicated");
+});
+
+test("re-import: an existing empty guide place gets text from the import and keeps its name; transfer writes it", async (context) => {
+  assert.notEqual(process.env.NODE_ENV, "production");
+  if (!process.env.DATABASE_URL) {
+    context.skip("development database is unavailable");
+    return;
+  }
+  await ensureRowLevelSecurity();
+  _setHostOnboardingDeliveryOverride(async () => ({ ok: true, providerMessageId: "test" }) as never);
+  const fixture = await createCanonicalOnboardingFixture();
+  context.after(async () => {
+    _setHostOnboardingDeliveryOverride(null);
+    await cleanupCanonicalOnboardingFixture(fixture);
+  });
+  const [empty] = await db.insert(itemsTable).values({ categoryId: fixture.categoryIds["shops"]!, title: "Sladka pot", position: 99 }).returning();
+  const opened = await currentHostOnboarding(fixture.tenantId, fixture.hostUserId);
+  const placeCategories = await hostPlaceCategories(fixture.tenantId);
+  const plan = planHostImport({
+    data: opened!.round.draftData, contentSections: [], recommendationCategories: [], placeCategories,
+  }, {
+    fields: {
+      accommodationName: "", address: "", guestPhone: "", guestEmail: "", website: "",
+      checkInFrom: "", checkOutUntil: "", wifiName: "", wifiPassword: "", houseRulesParking: "",
+    },
+    contacts: [], offers: [], events: [], recommendations: [], entryTexts: [], newEntries: [], images: [], unplaced: [],
+    newPlaces: [{ ref: "p1", categoryKey: "shops", title: "Sladka pot (krajša)", body: "Krožna pot med vinogradi.", difficulty: "", duration: "" }],
+    gpx: [{ filename: "sladka.gpx", target: "p1", activity: "hiking", reason: "Podstran." }],
+  }, [], {}, new Set(), ["sladka.gpx"]);
+  assert.deepEqual(plan.newPlaces, [], "no duplicate entry");
+  assert.deepEqual(plan.gpx.map((row) => row.itemId), [empty!.id], "GPX goes to the existing entry");
+  const saved = await saveHostOnboarding(fixture.tenantId, fixture.hostUserId, opened!.round.revision, plan.patch, opened!.canonicalRevision);
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  const ready = await currentHostOnboarding(fixture.tenantId, fixture.hostUserId);
+  assert.equal(ready!.round.draftData.canonicalItems!.find((row) => row.id === empty!.id)?.body, "<p>Krožna pot med vinogradi.</p>");
+  const submitted = await submitHostOnboarding(
+    fixture.tenantId, fixture.hostUserId, ready!.round.round, ready!.round.revision,
+    ready!.round.draftData, ready!.canonicalRevision,
+  );
+  assert.equal(submitted.ok, true, JSON.stringify(submitted));
+  const transfer = await transferHostOnboarding(fixture.tenantId, ready!.round.id, {
+    search: async () => [], route: async () => ({ distanceMeters: 0, durationMinutes: 0 }),
+  });
+  assert.equal(transfer.ok, true, JSON.stringify(transfer));
+  const [row] = await db.select().from(itemsTable).where(eq(itemsTable.id, empty!.id));
+  assert.equal(row!.title, "Sladka pot");
+  assert.equal(row!.body, "<p>Krožna pot med vinogradi.</p>");
 });
