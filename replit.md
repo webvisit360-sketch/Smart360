@@ -105,3 +105,4 @@ The Smart360 brand tagline is always English and never translated: “Everything
 
 - Komunikacija v slovenščini.
 - Baza mora biti v EU — ob objavi (publish) je treba v Advanced settings izbrati regijo Europe (nepovratno). Opomni uporabnika ob vsakem predlogu objave.
+  - Stanje 11. 12. 2026: lastnik je v Publishing → Infrastructure potrdil geografijo **Europe**. Pri nadaljnjih objavah izbire regije ni več in opomnika ni treba ponavljati.
