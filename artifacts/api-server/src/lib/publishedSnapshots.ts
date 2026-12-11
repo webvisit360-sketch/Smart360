@@ -300,9 +300,25 @@ export async function publicationChangesForTenant(
   return changes;
 }
 
+/**
+ * A read-only preview that waited on the tenant lock of a concurrent writer
+ * (e.g. a long »Prenesi v vodnik«) is aborted by REPEATABLE READ with 40001
+ * once that writer commits; a fresh snapshot then succeeds.
+ */
+async function retrySerialization<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (error) {
+      const code = ((error as { cause?: { code?: string } }).cause ?? error as { code?: string }).code;
+      if (code !== "40001" || attempt >= 2) throw error;
+    }
+  }
+}
+
 export async function previewPublication(tenantId: string): Promise<PublicationChanges> {
-  await ensureTenantPublication(tenantId);
-  return db.transaction(async (tx) => runWithDatabase(tx as unknown as Db, async () => {
+  await retrySerialization(() => ensureTenantPublication(tenantId));
+  return retrySerialization(() => db.transaction(async (tx) => runWithDatabase(tx as unknown as Db, async () => {
     const [tenant] = await db.select().from(tenantsTable).where(eq(tenantsTable.id, tenantId)).for("update");
     if (!tenant) throw new Error("Namestitev ni najdena.");
     return publicationChangesForTenant(
@@ -312,5 +328,5 @@ export async function previewPublication(tenantId: string): Promise<PublicationC
       }),
       await readPublishedContent(tenantId),
     );
-  }), { isolationLevel: "repeatable read" });
+  }), { isolationLevel: "repeatable read" }));
 }
