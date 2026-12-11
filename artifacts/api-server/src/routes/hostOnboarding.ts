@@ -811,82 +811,9 @@ router.post(formPaths("/submit"), async (req, res): Promise<void> => {
     return;
   }
   data = validated.data.data;
-  const required = [
-    data.accommodationName,
-    data.address,
-    data.guestPhone,
-    data.guestEmail,
-    data.checkInFrom,
-    data.checkOutUntil,
-  ];
-  if (required.some((value) => !value.trim())) {
-    const requiredFields = [
-      "data.accommodationName",
-      "data.address",
-      "data.guestPhone",
-      "data.guestEmail",
-      "data.checkInFrom",
-      "data.checkOutUntil",
-    ];
-    const invalidFields = requiredFields.filter((_, index) => !required[index]?.trim());
-    req.log.warn(
-      {
-        ...submitRequestDiagnostic,
-        requestedRevision: parsed.data.revision,
-        outcome: "rejected",
-        reasonCode: "validation_failed",
-        invalidFields,
-      },
-      "Host onboarding submit rejected",
-    );
-    fail(
-      res,
-      400,
-      "Izpolnite vsa obvezna polja v osnovnih podatkih.",
-      failureDetails(req, "validation_failed", invalidFields),
-    );
-    return;
-  }
-  if (!data.contacts.some((contact) => contact.name.trim() && contact.phone.trim())) {
-    req.log.warn(
-      {
-        ...submitRequestDiagnostic,
-        requestedRevision: parsed.data.revision,
-        outcome: "rejected",
-        reasonCode: "validation_failed",
-        invalidFields: ["data.contacts"],
-      },
-      "Host onboarding submit rejected",
-    );
-    fail(
-      res,
-      400,
-      "Dodajte vsaj eno kontaktno osebo z imenom in telefonom.",
-      failureDetails(req, "validation_failed", ["data.contacts"]),
-    );
-    return;
-  }
-  for (const event of data.events) {
-    if (event.name.trim() && (!event.date || !event.time)) {
-      req.log.warn(
-        {
-          ...submitRequestDiagnostic,
-          requestedRevision: parsed.data.revision,
-          outcome: "rejected",
-          reasonCode: "validation_failed",
-          invalidFields: ["data.events"],
-        },
-        "Host onboarding submit rejected",
-      );
-      fail(
-        res,
-        400,
-        "Pri dogodku z nazivom izberite tudi datum in uro.",
-        failureDetails(req, "validation_failed", ["data.events"]),
-      );
-      return;
-    }
-  }
+  // Owner decision (Dec 2026): no field is mandatory for submission — basic
+  // data, contacts and event dates may be completed later. Formats of filled
+  // values are still validated above.
   if (!hostCustomCategoriesAreSubmittable(data)) {
     req.log.warn(
       {
