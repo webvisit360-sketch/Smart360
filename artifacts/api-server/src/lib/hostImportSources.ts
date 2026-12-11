@@ -599,7 +599,7 @@ export async function readWebSource(url: string, budget: CrawlBudget = newCrawlB
     }
     out.texts.push([
       `--- Seznam ${page.finalUrl} ---`,
-      `Ta stran je seznam s ${listing.urls.length} podstranmi. Vsaka podstran spodaj (»--- Podstran …«) opisuje en kraj, pot ali ponudbo; uvozi vsako kot svoj vnos z njeno fotografijo in potjo GPX.`,
+      `Ta stran je seznam s ${listing.urls.length} podstranmi. Vsaka podstran spodaj (»--- Podstran …«) opisuje en kraj, pot ali ponudbo; uvozi vsako kot svoj vnos z njeno fotografijo in potjo GPX. Dogodki v stranskih stolpcih seznama in podstrani niso gradivo.`,
       clip(extracted.text, LISTING_TEXT_MAX_CHARS),
     ].join("\n"));
     const details = await mapLimit(allowed, 4, async (detailUrl) => {
