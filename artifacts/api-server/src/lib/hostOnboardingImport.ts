@@ -166,7 +166,10 @@ export function buildHostImportPrompt(
       .map((row) => ({ itemId: row.id, title: row.title })),
     placeEntries: (d.canonicalItems ?? [])
       .filter((row) => ["explore", "services"].includes(row.sectionKey) && row.categoryKey !== "events")
-      .map((row) => ({ itemId: row.id, categoryKey: row.categoryKey, title: row.title, hasGpx: Boolean(row.gpxRoute) })),
+      .map((row) => ({
+        itemId: row.id, categoryKey: row.categoryKey, title: row.title, hasGpx: Boolean(row.gpxRoute),
+        hasPhoto: (d.media ?? []).some((media) => media.itemId === row.id),
+      })),
   };
   const system = [
     "You sort a tourist accommodation host's raw material into the Smart360 onboarding form. Work like a careful senior editor: read every source completely (pasted text, documents, PDF pages, web pages, pictures), cross-check facts between sources, prefer what the host states about the own accommodation, and pick for every fact and picture the single most fitting place in the form.",
@@ -177,7 +180,7 @@ export function buildHostImportPrompt(
     "contacts: people/phone numbers guests should call about the accommodation itself (event contacts belong in that event's description). offers: things the host sells or rents, with price text exactly as written, categoryId from offerCategories (use the best match; empty string if none fits).",
     "events: everything happening on dates (markets, concerts, fairs, exhibitions, New Year's Eve...). One event per distinct happening; date YYYY-MM-DD = its first (or next) date, time HH:MM = its start or empty. description: plain-text guest details taken from the material: all further dates and opening times, date ranges (e.g. 'Na ogled od 11. 12. 2026 do 5. 1. 2027'), end time (also after midnight), performers, location, price, and contact people/phones for that event. Extra dates, intervals or contacts of an event that is already in the current form state go into a new events row with exactly the same name and date as the existing one; its description is added to the existing details, so include only details that are not already in that event's description. Never put event information into unplaced. Exception: in '--- Seznam ...' and '--- Podstran ...' blocks (a crawled listing of tours/places), event teasers are website chrome (sidebar, news, calendar boxes): ignore them completely, do not import or report them, unless the listing's own subpages are themselves events.",
     "recommendations: places nearby the host recommends (restaurants, beaches, trips, shops...), categoryKey from recommendationCategories, name only, when the material says nothing more about them.",
-    "newPlaces: a nearby place, tour or trail that the material DESCRIBES (typically each '--- Podstran ...' of a listing: a bike tour, hiking trail, sight, museum...). One row per subpage/subject; never merge several tours into one row and never skip one. ref = short unique id you choose (e.g. p1); categoryKey from placeCategories (bike tours → the cycling category, hiking/walking trails → the hiking category, otherwise the best match); title = its proper name as on the page, proofread, without a site's technical numbering suffix (e.g. 'Rotunda-8' → 'Rotunda'; keep a number that is part of the real name such as 'EuroVelo 13'); body = plain-text guest description from the material in paragraphs separated by blank lines: route (e.g. 'Moravske Toplice – Noršinci – Martjanci'), length, elevation gain, surface, what to see, suitability, marking; difficulty = difficulty as written (e.g. 'lahka (T1)') or empty; duration = time as written or empty. Never write the road distance from the accommodation. A place in newPlaces is not also listed in recommendations.",
+    "newPlaces: a nearby place, tour or trail that the material DESCRIBES (typically each '--- Podstran ...' of a listing: a bike tour, hiking trail, sight, museum...). One row per subpage/subject; never merge several tours into one row and never skip one. ref = short unique id you choose (e.g. p1); categoryKey from placeCategories (bike tours → the cycling category, hiking/walking trails → the hiking category, otherwise the best match); title = its proper name as on the page, proofread, without a site's technical numbering suffix (e.g. 'Rotunda-8' → 'Rotunda'; keep a number that is part of the real name such as 'EuroVelo 13'); body = plain-text guest description from the material in paragraphs separated by blank lines: route (e.g. 'Moravske Toplice – Noršinci – Martjanci'), length, elevation gain, surface, what to see, suitability, marking; difficulty = difficulty as written (e.g. 'lahka (T1)') or empty; duration = time as written or empty. Never write the road distance from the accommodation. A place in newPlaces is not also listed in recommendations. Never duplicate: a place already in placeEntries (the same place or tour, even if spelled differently, shortened, with or without a translation in parentheses or a number suffix) is not returned in newPlaces again; its GPX may go to its itemId only when hasGpx=false and its photo only when hasPhoto=false. A place that exists only as a name in recommendations IS returned in newPlaces (title = that existing name exactly): the server upgrades that row with the description, photo and GPX.",
     "entryTexts: text for an EXISTING stay entry (itemId from stayEntries) that has hasText=false and whose topic matches the material. Plain text, paragraphs separated by blank lines.",
     "newEntries: house information that matches a stayCategory but no existing entry; ref is a short unique id you choose (e.g. n1), categoryId from stayCategories.",
     "You see every uploaded image after its [Slika] header (videos are listed by filename only). Read them like a person: screenshots of web pages, booking listings, social posts, chats, flyers, menus, price lists and PDF pages are material exactly like pasted text, so sort everything they say into fields, contacts, offers, events, recommendations and entries.",
@@ -231,10 +234,40 @@ export type HostImportPlan = {
    * (ordinary form saves cannot create them), each with a matching
    * recommendation row of the same id so the form lists it.
    */
-  newPlaces: Array<{ item: HostOnboardingCanonicalItem; recommendation: HostOnboardingData["recommendations"][number] }>;
+  newPlaces: Array<{
+    item: HostOnboardingCanonicalItem;
+    recommendation: HostOnboardingData["recommendations"][number];
+    /** A name-only recommendation row of the same place that this entry upgrades. */
+    replaces?: string;
+  }>;
 };
 
 const norm = (value: string) => value.normalize("NFKC").trim().toLocaleLowerCase("sl");
+
+function placeWords(value: string): string[] {
+  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase("sl")
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[-–]\s*\d+\s*$/, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim().split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Whether two names denote the same place despite spelling noise from
+ * re-imports: diacritics, a translation in parentheses, a site's "-8"
+ * numbering, an added suffix ("EuroVelo 13 – Slovenia") or a changed last word.
+ */
+export function samePlaceName(a: string, b: string): boolean {
+  const x = placeWords(a);
+  const y = placeWords(b);
+  if (!x.length || !y.length) return false;
+  if (x.join(" ") === y.join(" ")) return true;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  let common = 0;
+  while (common < short.length && short[common] === long[common]) common += 1;
+  if (common === short.length && short.length >= 2) return true;
+  return common >= 3 && common / short.length >= 0.75;
+}
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -384,8 +417,9 @@ export function planHostImport(
   if (eventsChanged) patch.events = events;
 
   const recCategories = new Map(context.recommendationCategories.map((c) => [c.key, c.label]));
-  const recKeys = new Set(d.recommendations.map((row) => `${row.categoryId}|${norm(row.name)}`));
   const recommendations = [...d.recommendations];
+  const knownPlaces = (d.canonicalItems ?? []).filter((row) => row.sectionKey !== "stay")
+    .map((row) => ({ categoryId: row.categoryKey ?? "", name: row.title }));
   for (const row of out.recommendations ?? []) {
     const name = row.name.trim();
     if (!name) continue;
@@ -394,11 +428,10 @@ export function planHostImport(
       skipped.push({ what: `Priporočilo ${name}`, reason: "Ni ustrezne kategorije priporočil." });
       continue;
     }
-    if (recKeys.has(`${row.categoryKey}|${norm(name)}`)) {
+    if ([...recommendations, ...knownPlaces].some((known) => known.categoryId === row.categoryKey && samePlaceName(known.name, name))) {
       skipped.push({ what: `Priporočilo ${name}`, reason: "Priporočilo že obstaja." });
       continue;
     }
-    recKeys.add(`${row.categoryKey}|${norm(name)}`);
     recommendations.push({ id: randomUUID(), categoryId: row.categoryKey, name });
     placed.push({ what: name, where: `Priporočila → ${label}` });
   }
@@ -453,23 +486,43 @@ export function planHostImport(
   const placeCategories = new Map((context.placeCategories ?? []).map((c) => [c.key, c]));
   const newPlaces: HostImportPlan["newPlaces"] = [];
   const placeByRef = new Map<string, HostOnboardingCanonicalItem>();
-  const takenPlaces = new Set([
-    ...(d.canonicalItems ?? []).map((row) => `${row.categoryKey ?? ""}|${norm(row.title)}`),
-    ...d.recommendations.map((row) => `${row.categoryId}|${norm(row.name)}`),
-  ]);
+  // Re-importing the same material must not duplicate places: an existing
+  // entry keeps its content (only a missing photo or GPX may be added), and a
+  // name-only recommendation of the same place is upgraded in place.
+  const packageItemIds = new Set((d.canonicalItems ?? []).map((row) => row.id));
+  const existingPlaces = (d.canonicalItems ?? [])
+    .filter((row) => row.sectionKey !== "stay" && row.categoryKey !== "events")
+    .map((row) => ({ key: row.categoryKey ?? "", name: row.title, item: row as HostOnboardingCanonicalItem | null, recId: null as string | null }));
+  const nameOnly = d.recommendations
+    .filter((row) => !packageItemIds.has(row.id))
+    .map((row) => ({ key: row.categoryId, name: row.name, item: null, recId: row.id as string | null }));
+  const taken = [...existingPlaces, ...nameOnly];
+  const duplicateRefs = new Set<string>();
+  const upgraded = new Set<string>();
   for (const row of out.newPlaces ?? []) {
-    const title = row.title.trim().slice(0, 200);
+    let title = row.title.trim().slice(0, 200);
     if (!title) continue;
     const category = placeCategories.get(row.categoryKey);
     if (!category) {
       skipped.push({ what: title, reason: "Vodnik nima ustrezne kategorije v Okolici." });
       continue;
     }
-    if (takenPlaces.has(`${category.key}|${norm(title)}`)) {
-      skipped.push({ what: title, reason: `Vnos s tem imenom v »${category.label}« že obstaja; uvoz ga ne podvoji.` });
+    const match = taken.find((entry) => entry.key === category.key && samePlaceName(entry.name, title)
+      && !(entry.recId && upgraded.has(entry.recId)));
+    if (match?.item) {
+      placeByRef.set(row.ref, match.item);
+      duplicateRefs.add(row.ref);
+      skipped.push({ what: title, reason: `Vnos »${match.item.title || match.name}« v »${category.label}« že obstaja; uvoz ga ne podvoji (doda le manjkajočo fotografijo ali pot GPX).` });
       continue;
     }
-    takenPlaces.add(`${category.key}|${norm(title)}`);
+    if (match && !match.recId) {
+      skipped.push({ what: title, reason: `Ta kraj je v tem uvozu že dodan kot »${match.name}«; uvoz ga ne podvoji.` });
+      continue;
+    }
+    if (match?.recId) {
+      upgraded.add(match.recId);
+      title = match.name.trim().slice(0, 200) || title;
+    }
     const item: HostOnboardingCanonicalItem = {
       ...newEntry(randomUUID(), { id: category.id, key: category.key, label: category.label }, title, paragraphsToHtml(row.body.trim().slice(0, 6000))),
       sectionKey: category.sectionKey,
@@ -477,14 +530,21 @@ export function planHostImport(
       duration: row.duration.trim().slice(0, 120),
     };
     placeByRef.set(row.ref, item);
-    newPlaces.push({ item, recommendation: { id: item.id, categoryId: category.key, name: title } });
-    placed.push({ what: title, where: `Nov vnos v Okolici → ${category.label}` });
+    taken.push({ key: category.key, name: title, item: null, recId: null });
+    newPlaces.push({
+      item, recommendation: { id: item.id, categoryId: category.key, name: title },
+      ...(match?.recId ? { replaces: match.recId } : {}),
+    });
+    placed.push({
+      what: title,
+      where: match?.recId ? `Dopolnjeno priporočilo v Okolici → ${category.label} (opis, fotografija, pot)` : `Nov vnos v Okolici → ${category.label}`,
+    });
   }
   if (newPlaces.length && patch.recommendations) {
     // A described place replaces the same name-only recommendation.
-    const described = new Set(newPlaces.map(({ recommendation }) => `${recommendation.categoryId}|${norm(recommendation.name)}`));
     const kept = patch.recommendations.filter((row, index) =>
-      index < d.recommendations.length || !described.has(`${row.categoryId}|${norm(row.name)}`));
+      index < d.recommendations.length || !newPlaces.some(({ recommendation }) =>
+        recommendation.categoryId === row.categoryId && samePlaceName(recommendation.name, row.name)));
     const dropped = new Set(patch.recommendations.filter((row) => !kept.includes(row)).map((row) => row.name));
     if (kept.length > d.recommendations.length) patch.recommendations = kept;
     else delete patch.recommendations;
@@ -509,14 +569,20 @@ export function planHostImport(
     const newTitle = newByRef.get(target);
     if (newTitle) return { itemId: null, newTitle, general: false, where: `Nov vnos »${newTitle}«` };
     const place = placeByRef.get(target);
-    if (place) return { itemId: place.id, newTitle: null, general: false, where: `Nov vnos »${place.title}«` };
+    if (place) return { itemId: place.id, newTitle: null, general: false, where: `${duplicateRefs.has(target) ? "Vnos" : "Nov vnos"} »${place.title}«` };
     return null;
   };
+  const photographed = new Set((d.media ?? []).map((row) => row.itemId));
   for (const filename of imageNames) {
     const proposal = proposals.get(filename);
     const kind = videoNames.has(filename) ? "photo" : proposal?.kind ?? "photo";
     if (kind === "photo") {
       const target = proposal ? resolve(proposal.target) : null;
+      if (target && duplicateRefs.has(proposal!.target) && photographed.has(target.itemId!)) {
+        unassignedImages.push({ what: filename, reason: `${target.where} že ima fotografijo; uvoz je ne podvoji.` });
+        continue;
+      }
+      if (target?.itemId && duplicateRefs.has(proposal!.target)) photographed.add(target.itemId);
       if (target) images.push({ filename, source: filename, ...target, crop: null });
       else unassignedImages.push({ what: filename, reason: proposal?.reason || "Ne ustreza nobenemu vnosu." });
       continue;

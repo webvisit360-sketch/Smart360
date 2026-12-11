@@ -182,6 +182,12 @@ export function hostSubmitFailureMessage(reason: unknown): string {
     save_failed: "Osnutka pred oddajo ni bilo mogoče potrditi. Poskusite znova.",
     submit_failed: "Osnutek je shranjen, oddaja pa trenutno ni uspela. Poskusite znova.",
   };
+  if (details.reasonCode === "validation_failed" && details.fieldLabels.length) {
+    return withSafeRequestReference(
+      `Osnutek je shranjen. Za oddajo izpolnite oziroma popravite: ${details.fieldLabels.join(", ")}.`,
+      details.requestId,
+    );
+  }
   if (details.reasonCode && mapped[details.reasonCode]) {
     return withSafeRequestReference(mapped[details.reasonCode]!, details.requestId);
   }
@@ -220,18 +226,35 @@ const HOST_FAILURE_REASON_CODES = new Set<HostFailureReasonCode>([
   "submit_failed",
 ]);
 
+/** Form labels for the server's invalid-field paths (whitelist; unknown paths are never shown). */
+const HOST_FIELD_LABELS: Record<string, string> = {
+  "data.accommodationName": "Ime nastanitve",
+  "data.address": "Naslov",
+  "data.guestPhone": "Telefon za goste",
+  "data.guestEmail": "E-pošta za goste",
+  "data.website": "Spletna stran",
+  "data.checkInFrom": "Prijava od",
+  "data.checkOutUntil": "Odjava do",
+  "data.contacts": "Kontakt z imenom in telefonom",
+};
+
 function hostFailureDetails(reason: unknown): {
   status?: number;
   reasonCode?: HostFailureReasonCode;
   requestId?: string;
+  fieldLabels: string[];
 } {
-  if (typeof reason !== "object" || reason === null) return {};
+  if (typeof reason !== "object" || reason === null) return { fieldLabels: [] };
   const candidate = reason as {
     status?: unknown;
     reasonCode?: unknown;
     requestId?: unknown;
+    invalidFields?: unknown;
   };
+  const fields = Array.isArray(candidate.invalidFields) ? candidate.invalidFields : [];
   return {
+    fieldLabels: [...new Set(fields.flatMap((field) =>
+      typeof field === "string" && HOST_FIELD_LABELS[field] ? [HOST_FIELD_LABELS[field]] : []))],
     status: typeof candidate.status === "number" ? candidate.status : undefined,
     reasonCode: typeof candidate.reasonCode === "string"
       && HOST_FAILURE_REASON_CODES.has(candidate.reasonCode as HostFailureReasonCode)

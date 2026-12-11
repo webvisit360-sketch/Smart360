@@ -150,3 +150,60 @@ test("imported Okolica places: transfer creates kept ones in their category, ski
   const review = (round!.recommendationReview ?? []) as Array<{ itemId: string | null; name: string }>;
   assert.ok(review.some((row) => row.itemId === kept && row.name === "K štrkon na obisk (K štorkljam)"), JSON.stringify({ review, processing: (transfer as { recommendationProcessing?: unknown }).recommendationProcessing }));
 });
+
+test("re-import: a place the guide already holds is not added; a name-only row is upgraded in place", async (context) => {
+  assert.notEqual(process.env.NODE_ENV, "production");
+  if (!process.env.DATABASE_URL) {
+    context.skip("development database is unavailable");
+    return;
+  }
+  await ensureRowLevelSecurity();
+  const fixture = await createCanonicalOnboardingFixture();
+  context.after(async () => {
+    await cleanupCanonicalOnboardingFixture(fixture);
+  });
+  await db.insert(itemsTable).values({ categoryId: fixture.categoryIds["shops"]!, title: "Pot ob Muri (Mura)", position: 99 });
+  const opened = await currentHostOnboarding(fixture.tenantId, fixture.hostUserId);
+  assert.ok(opened);
+  assert.ok(opened.round.draftData.recommendations.some((row) => row.id === "queue-hint-stable"));
+  const placeCategories = await hostPlaceCategories(fixture.tenantId);
+  const plan = planHostImport({
+    data: opened.round.draftData, contentSections: [], recommendationCategories: [], placeCategories,
+  }, {
+    fields: {
+      accommodationName: "", address: "", guestPhone: "", guestEmail: "", website: "",
+      checkInFrom: "", checkOutUntil: "", wifiName: "", wifiPassword: "", houseRulesParking: "",
+    },
+    contacts: [], offers: [], events: [], recommendations: [], entryTexts: [], newEntries: [], images: [], unplaced: [],
+    newPlaces: [
+      { ref: "p1", categoryKey: "shops", title: "Pot ob Muri-3", body: "x", difficulty: "", duration: "" },
+      { ref: "p2", categoryKey: "shops", title: "Trgovina iz čakalne vrste (Shop)", body: "Odprto vsak dan.", difficulty: "", duration: "" },
+    ],
+  }, []);
+  // The package lists guide places too, so the plan already skips it.
+  assert.deepEqual(plan.newPlaces.map((row) => row.item.title), ["Trgovina iz čakalne vrste"]);
+  assert.match(plan.skipped.map((row) => row.what).join("|"), /Pot ob Muri-3/);
+  assert.equal(plan.newPlaces[0]!.replaces, "queue-hint-stable");
+  // Server-side fallback: a place proposed while the guide already holds it is dropped.
+  const proposed = planHostImport({
+    data: { ...opened.round.draftData, canonicalItems: [] }, contentSections: [], recommendationCategories: [], placeCategories,
+  }, {
+    fields: {
+      accommodationName: "", address: "", guestPhone: "", guestEmail: "", website: "",
+      checkInFrom: "", checkOutUntil: "", wifiName: "", wifiPassword: "", houseRulesParking: "",
+    },
+    contacts: [], offers: [], events: [], recommendations: [], entryTexts: [], newEntries: [], images: [], unplaced: [],
+    newPlaces: [{ ref: "p1", categoryKey: "shops", title: "Pot ob Muri-3", body: "x", difficulty: "", duration: "" }],
+  }, []);
+  const added = await addHostPackagePlaces(fixture.tenantId, fixture.hostUserId, [...proposed.newPlaces, ...plan.newPlaces]);
+  assert.equal(added.ok, true, JSON.stringify(added));
+  const dropped = (added as { result: { dropped: Array<{ title: string }> } }).result.dropped;
+  assert.deepEqual(dropped.map((row) => row.title), ["Pot ob Muri (Mura)"]);
+  const after = await currentHostOnboarding(fixture.tenantId, fixture.hostUserId);
+  const data = after!.round.draftData;
+  const upgradedId = plan.newPlaces[0]!.item.id;
+  assert.ok(!data.recommendations.some((row) => row.id === "queue-hint-stable"), "name-only row replaced");
+  assert.deepEqual(data.recommendations.filter((row) => row.id === upgradedId).map((row) => row.name), ["Trgovina iz čakalne vrste"]);
+  assert.equal(data.canonicalItems!.find((row) => row.id === upgradedId)?.body, "<p>Odprto vsak dan.</p>");
+  assert.ok(!data.canonicalItems!.some((row) => row.id === proposed.newPlaces[0]!.item.id), "guide place not duplicated");
+});

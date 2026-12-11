@@ -2069,6 +2069,24 @@ router.post(
         fail(res, added.status, added.message);
         return;
       }
+      // Places the guide already holds are reported, not added; their photo
+      // and GPX have no entry to go to.
+      const dropped = (added.result as { dropped: Array<{ id: string; title: string; reason: string }> }).dropped;
+      if (dropped.length) {
+        const droppedIds = new Set(dropped.map((row) => row.id));
+        const droppedTitles = new Set(dropped.map((row) => row.title));
+        plan.placed = plan.placed.filter((row) => !(droppedTitles.has(row.what) && row.where.includes("Okolici")));
+        plan.skipped.push(...dropped.map((row) => ({ what: row.title, reason: row.reason })));
+        for (const list of [plan.images, plan.gpx] as const) {
+          for (let index = list.length - 1; index >= 0; index -= 1) {
+            const row = list[index]!;
+            if (row.itemId && droppedIds.has(row.itemId)) {
+              plan.unassignedImages.push({ what: row.filename, reason: "Vnos je že v vodniku; uvoz ga ne podvoji." });
+              list.splice(index, 1);
+            }
+          }
+        }
+      }
     }
     const after = await currentHostOnboarding(actor.tenantId, actor.hostUserId);
     const created = new Set(current.round.draftData.canonicalItems?.map((row) => row.id) ?? []);

@@ -30,6 +30,7 @@ import {
 } from "./hostOnboardingEmail";
 import { createCategoryWithTooling } from "./categoryTooling";
 import { safeDatabaseErrorDiagnostic } from "./infrastructureDiagnostics";
+import { samePlaceName } from "./hostOnboardingImport";
 import { currentActor } from "./actorContext";
 import {
   readCanonicalHostOnboarding,
@@ -497,6 +498,7 @@ export async function hostPlaceCategories(tenantId: string) {
 export function addHostPackagePlaces(tenantId: string, hostUserId: string | null, places: Array<{
   item: HostOnboardingCanonicalItem;
   recommendation: HostOnboardingData["recommendations"][number];
+  replaces?: string;
 }>): Promise<PackageMutation> {
   return mutateHostPackage(tenantId, hostUserId, async (pkg, tx) => {
     const categoryIds = [...new Set(places.map(({ item }) => item.categoryId))];
@@ -512,13 +514,46 @@ export function addHostPackagePlaces(tenantId: string, hostUserId: string | null
     if (places.some(({ item }) => !valid.has(item.categoryId))) {
       return { ok: false, status: 409, message: "Kategorija v Okolici se je medtem spremenila. Poskusite znova." };
     }
+    // The guide itself may already hold the place (outside this package), or
+    // the row to upgrade may stand for a guide place: never duplicate either.
+    const guide = await tx.select({ id: itemsTable.id, title: itemsTable.title, categoryId: itemsTable.categoryId })
+      .from(itemsTable)
+      .innerJoin(categoriesTable, eq(itemsTable.categoryId, categoriesTable.id))
+      .innerJoin(sectionsTable, eq(categoriesTable.sectionId, sectionsTable.id))
+      .where(and(
+        eq(sectionsTable.tenantId, tenantId),
+        inArray(sectionsTable.key, ["explore", "services"]),
+        isNull(sectionsTable.deletedAt),
+        isNull(categoriesTable.deletedAt),
+        isNull(itemsTable.deletedAt),
+      ));
+    const guideIds = new Set(guide.map((row) => row.id));
+    const currentRecs = new Set(pkg.recommendations.map((row) => row.id));
+    const dropped: Array<{ id: string; title: string; reason: string }> = [];
+    const kept = places.filter(({ item, replaces }) => {
+      const existing = guide.find((row) => row.categoryId === item.categoryId && samePlaceName(row.title ?? "", item.title));
+      if (existing) {
+        dropped.push({ id: item.id, title: item.title, reason: `Vnos »${existing.title}« je že v vodniku; uvoz ga ne podvoji.` });
+        return false;
+      }
+      if (replaces && (guideIds.has(replaces) || !currentRecs.has(replaces))) {
+        dropped.push({ id: item.id, title: item.title, reason: "Priporočilo s tem imenom se je medtem spremenilo ali je že v vodniku; uvoz ga ne podvoji." });
+        return false;
+      }
+      return true;
+    });
+    const replaced = new Set(kept.flatMap(({ replaces }) => replaces ? [replaces] : []));
     return {
       ok: true,
+      result: { dropped },
       data: {
         ...pkg,
-        canonicalItems: [...(pkg.canonicalItems ?? []), ...places.map(({ item }) => ({ ...item, gpxRoute: null }))],
-        recommendations: [...pkg.recommendations, ...places.map(({ recommendation }) => recommendation)],
-        staging: { ...pkg.staging, createdItemIds: [...pkg.staging.createdItemIds, ...places.map(({ item }) => item.id)] },
+        canonicalItems: [...(pkg.canonicalItems ?? []), ...kept.map(({ item }) => ({ ...item, gpxRoute: null }))],
+        recommendations: [
+          ...pkg.recommendations.filter((row) => !replaced.has(row.id)),
+          ...kept.map(({ recommendation }) => recommendation),
+        ],
+        staging: { ...pkg.staging, createdItemIds: [...pkg.staging.createdItemIds, ...kept.map(({ item }) => item.id)] },
       },
     };
   });

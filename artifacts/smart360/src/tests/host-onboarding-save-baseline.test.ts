@@ -155,6 +155,15 @@ test("save and submit failures map only whitelisted reasons and safe request ref
     }),
     "Osnutek je shranjen, vendar nekateri podatki za oddajo niso veljavni. Referenca: 21",
   );
+  assert.equal(
+    hostSubmitFailureMessage({
+      status: 400,
+      reasonCode: "validation_failed",
+      requestId: "234",
+      invalidFields: ["data.checkInFrom", "data.checkOutUntil", "data.<script>"],
+    }),
+    "Osnutek je shranjen. Za oddajo izpolnite oziroma popravite: Prijava od, Odjava do. Referenca: 234",
+  );
   const unsafe = hostSubmitFailureMessage({
     status: 500,
     reasonCode: "arbitrary_internal_reason",

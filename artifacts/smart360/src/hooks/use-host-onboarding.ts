@@ -289,6 +289,7 @@ export type HostOnboardingRequestError = Error & {
   currentRevision?: number;
   reasonCode?: string;
   requestId?: string;
+  invalidFields?: string[];
 };
 
 const customFetch = async (url: string, options?: RequestInit) => {
@@ -304,11 +305,15 @@ const customFetch = async (url: string, options?: RequestInit) => {
     let currentRevision: number | undefined;
     let reasonCode: string | undefined;
     let requestId: string | undefined;
+    let invalidFields: string[] | undefined;
     try {
       const errData = await res.json();
       if (typeof errData.currentRevision === "number") currentRevision = errData.currentRevision;
       if (typeof errData.reasonCode === "string") reasonCode = errData.reasonCode;
       if (typeof errData.requestId === "string") requestId = errData.requestId;
+      if (Array.isArray(errData.invalidFields)) {
+        invalidFields = errData.invalidFields.filter((field: unknown): field is string => typeof field === "string");
+      }
     } catch {}
     // Server messages can contain implementation details and are never
     // rendered. Callers map the stable reasonCode whitelist to safe copy.
@@ -317,6 +322,7 @@ const customFetch = async (url: string, options?: RequestInit) => {
     error.currentRevision = currentRevision;
     error.reasonCode = reasonCode;
     error.requestId = requestId;
+    error.invalidFields = invalidFields;
     throw error;
   }
   if (res.status === 204) return undefined;

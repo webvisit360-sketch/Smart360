@@ -4,7 +4,7 @@ import PDFDocument from "pdfkit";
 import sharp from "sharp";
 import type { HostOnboardingData } from "@workspace/db";
 import { extractWebPage, gpxSummary, parseImportUrls, readPdf, urlsInText } from "../lib/hostImportSources";
-import { buildHostImportPrompt, planHostImport, type HostImportModelOutput } from "../lib/hostOnboardingImport";
+import { buildHostImportPrompt, planHostImport, samePlaceName, type HostImportModelOutput } from "../lib/hostOnboardingImport";
 
 async function noisePhoto(width: number, height: number): Promise<Buffer> {
   const raw = Buffer.alloc(width * height * 3);
@@ -219,7 +219,7 @@ test("plan: described tours become new Okolica entries with their photo and GPX"
     gpx: [{ filename: "K štrkon na obisk.gpx", target: "p1", activity: "cycling", reason: "Vir je podstran." }],
   };
   const plan = planHostImport(context, out, ["strkon.jpg"], {}, new Set(), ["K štrkon na obisk.gpx"]);
-  assert.equal(plan.newPlaces.length, 1);
+  assert.equal(plan.newPlaces.length, 2);
   const place = plan.newPlaces[0]!;
   assert.equal(place.item.sectionKey, "explore");
   assert.equal(place.item.categoryId, "cat-bike");
@@ -231,5 +231,69 @@ test("plan: described tours become new Okolica entries with their photo and GPX"
   assert.deepEqual(plan.patch.recommendations?.map((row) => row.name), ["Rotunda-8", "Gostilna"]);
   assert.deepEqual(plan.images.map((row) => row.itemId), [place.item.id]);
   assert.deepEqual(plan.gpx.map((row) => row.itemId), [place.item.id]);
-  assert.deepEqual(plan.skipped.map((row) => row.what), ["Rotunda-8", "Sup"]);
+  // A name-only recommendation of the same place is upgraded, keeping its name.
+  assert.deepEqual(plan.newPlaces[1]!.recommendation.name, "Rotunda-8");
+  assert.equal(plan.newPlaces[1]!.replaces, "r1");
+  assert.deepEqual(plan.skipped.map((row) => row.what), ["Sup"]);
+});
+
+test("place names: re-import spelling noise matches, different tours do not", () => {
+  const same: Array<[string, string]> = [
+    ["K štrkon na obisk", "K štrkon na obisk (K štorkljam na obisk)"],
+    ["Neman časa pa nej volej", "Neman časa pa nej vole (Nimam časa in ne volje)"],
+    ["EuroVelo 13", "EuroVelo 13 – Slovenia"],
+    ["Po poti reformacije", "Po poti reformacije v Prekmurju"],
+    ["Rotunda-8", "Rotunda"],
+    ["Energijska pot GardEN", "Energijska pot GARDEN"],
+  ];
+  for (const [a, b] of same) assert.equal(samePlaceName(a, b), true, `${a} ~ ${b}`);
+  const different: Array<[string, string]> = [
+    ["Pot užitka", "Pot vinotočev"],
+    ["Pout svetovnoga prvaka", "Pout svetovnoga rekorda"],
+    ["Rotunda", "Rotunda - Vidov brejg"],
+    ["Slovenia Green Pannonian Route", "Slovenia Green Wellness Route"],
+  ];
+  for (const [a, b] of different) assert.equal(samePlaceName(a, b), false, `${a} ≁ ${b}`);
+});
+
+test("plan: re-importing the same listing duplicates nothing and adds only a missing GPX", () => {
+  const bike = { id: "cat-bike", key: "bike", label: "Kolesarjenje", sectionKey: "explore" };
+  const existing = {
+    id: "item-1", categoryId: "cat-bike", categoryKey: "bike", sectionKey: "explore",
+    title: "K štrkon na obisk (K štorkljam na obisk)", body: "<p>x</p>", gpxRoute: null,
+  };
+  const context = {
+    data: {
+      accommodationName: "", address: "", guestPhone: "", guestEmail: "", website: "",
+      checkInFrom: "", checkOutUntil: "", wifiName: "", wifiPassword: "", houseRulesParking: "",
+      contacts: [], offers: [], events: [], customCategories: [],
+      recommendations: [{ id: "item-1", categoryId: "bike", name: existing.title }],
+      canonicalItems: [existing],
+      media: [{ id: "m1", itemId: "item-1", kind: "image", url: "u", alt: "", position: 0, posterUrl: null }],
+    } as unknown as HostOnboardingData,
+    contentSections: [],
+    recommendationCategories: [{ key: "bike", label: "Kolesarjenje" }],
+    placeCategories: [bike],
+  };
+  const out: HostImportModelOutput = {
+    fields: {
+      accommodationName: "", address: "", guestPhone: "", guestEmail: "", website: "",
+      checkInFrom: "", checkOutUntil: "", wifiName: "", wifiPassword: "", houseRulesParking: "",
+    },
+    contacts: [], offers: [], events: [], entryTexts: [], newEntries: [], unplaced: [],
+    recommendations: [{ categoryKey: "bike", name: "K štrkon na obisk" }],
+    newPlaces: [
+      { ref: "p1", categoryKey: "bike", title: "K štrkon na obisk-2", body: "x", difficulty: "", duration: "" },
+      { ref: "p2", categoryKey: "bike", title: "Rotunda", body: "x", difficulty: "", duration: "" },
+      { ref: "p3", categoryKey: "bike", title: "Rotunda-8", body: "x", difficulty: "", duration: "" },
+    ],
+    images: [{ filename: "strkon.jpg", kind: "photo", target: "p1", reason: "Podstran." }],
+    gpx: [{ filename: "strkon.gpx", target: "p1", activity: "cycling", reason: "Podstran." }],
+  };
+  const plan = planHostImport(context, out, ["strkon.jpg"], {}, new Set(), ["strkon.gpx"]);
+  assert.deepEqual(plan.newPlaces.map((row) => row.item.title), ["Rotunda"], "only the genuinely new tour, once");
+  assert.equal(plan.patch.recommendations, undefined, "no duplicate name-only row");
+  assert.deepEqual(plan.images, [], "existing entry already has a photo");
+  assert.deepEqual(plan.unassignedImages.map((row) => row.what), ["strkon.jpg"]);
+  assert.deepEqual(plan.gpx.map((row) => row.itemId), ["item-1"], "missing GPX is added to the existing entry");
 });

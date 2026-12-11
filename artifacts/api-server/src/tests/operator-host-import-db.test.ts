@@ -182,7 +182,9 @@ test("operator opens a form without a host account and imports material into the
   assert.equal(place.duration, "2 h");
   assert.equal(place.distance, "", "distance stays machine-owned");
   assert.deepEqual(data.recommendations.find((row) => row.id === place.id), { id: place.id, categoryId: "shops", name: "Tržnica na trgu" });
-  assert.ok(data.staging!.createdItemIds.includes(place.id));
+  const [stored] = await db.select().from(hostOnboardingRoundsTable)
+    .where(eq(hostOnboardingRoundsTable.tenantId, fixture.tenantId));
+  assert.ok((stored!.draftData as typeof data).staging!.createdItemIds.includes(place.id), "transfer will create it");
   assert.equal((data.media ?? []).filter((row) => row.itemId === place.id).length, 1, "subpage photo staged on the place");
   assert.equal((await db.select().from(itemsTable).where(eq(itemsTable.id, place.id))).length, 0, "guide untouched before transfer");
 
