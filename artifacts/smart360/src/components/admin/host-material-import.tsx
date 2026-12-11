@@ -103,12 +103,12 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
 
   return <>
     <Button variant="outline" onClick={() => { reset(); setTab("import"); setChat([]); setLastReport(null); setOpen(true); }} data-testid="button-import-material">
-      <Sparkles className="w-4 h-4 mr-2" />Uvozi gradivo
+      <Sparkles className="w-4 h-4 mr-2" />Uvozni agent
     </Button>
     <Dialog open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Uvozi gradivo v obrazec</DialogTitle>
+          <DialogTitle>Uvozni agent</DialogTitle>
           <DialogDescription>
             Prilepite besedila in spletne povezave ali naložite PDF-je, GPX, fotografije, videe in posnetke zaslona. Agent prebere besedilo, strani PDF in spletne strani, izbere fotografije in poti GPX ter vse razporedi v ustrezne kategorije obrazca. Izpolnjenih polj uvoz ne prepiše in v vodnik ne piše.
           </DialogDescription>

@@ -3,6 +3,7 @@ import { GpxRouteEditor } from "@/components/admin/gpx-route-editor";
 import type { GpxRoute } from "@/lib/gpx-route";
 import { useLocation } from "wouter";
 import { AlertTriangle, ArrowLeft, Loader2, Trash2, CheckCircle2, UploadCloud, X, LogOut, MapPin, Plus } from "lucide-react";
+import { ScrollToTop } from "@/components/host/scroll-to-top";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useGetHostOnboarding,
@@ -2629,6 +2630,8 @@ export default function HostOnboarding() {
         </section>
 
       </main>
+
+      <ScrollToTop bottomOffset={footerHeight} />
 
       {/* Floating Action Bar */}
       <div
