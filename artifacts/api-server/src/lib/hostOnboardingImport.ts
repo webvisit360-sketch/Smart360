@@ -179,10 +179,11 @@ export function buildHostImportPrompt(
     "For kind photo: target = where the whole photo belongs, crops = []. For kind screenshot/other: target = \"\" and crops lists every real photograph inside it that belongs to an entry: candidate = the id of the magenta outlined region (c1, c2, ...) when that region is exactly the photo, otherwise \"\" and give the photo's box x0,y0,x1,y1 in per-mille (0-1000) of the image width and height; never crop maps, logos, icons, buttons, ads, text or user avatars. reason: one short Slovenian sentence.",
     "PDF pictures: '<pdf> — fotografija N' are the photographs embedded in that PDF at full quality; prefer them and never also crop the same photograph from its '<pdf> — stran N' page picture (pages are kind screenshot; crop from a page only a photograph that is not given separately). Pictures named '<domain> — <file>' come from a web page (its URL and alt text are in the header); treat them as kind photo and target them only when they clearly show the entry's subject, otherwise leave the target empty.",
     "gpx: one row for EVERY file in gpx_files. target = itemId from placeEntries (a route, trail, bike or hike entry, ideally one with hasGpx=false whose title matches the track name, start point or the text that links to it), or empty string when no entry fits; activity = cycling, hiking or running from the material (empty if unknown and no target).",
-    "unplaced: any material you could not place, with a short Slovenian reason.",
+    "Never drop material silently. A field shown as \"(izpolnjeno)\" or a stay entry with hasText=true is NOT a reason to leave material out: still return the material's (proofread) value in fields or entryTexts. The server keeps the existing value and lists yours in the report as not overwritten, so the operator sees it.",
+    "unplaced: any other material you could not place, with a short Slovenian reason.",
     "Place each piece of information exactly once: if it matches an existing stay entry (e.g. parking), put it in entryTexts or newEntries, not also in houseRulesParking.",
     "Recommendation and offer names are proper names as a guest would see them (e.g. \"Restavracija Bujol\", \"Simonov zaliv\"), capitalised, without filler words.",
-    "Do not repeat items already present in the current form state.",
+    "Do not repeat contacts, offers, recommendations or entries already present in the current form state (fields and entry texts follow the rule above).",
   ].join("\n");
   const user = [
     `<current_form_state>\n${JSON.stringify(state)}\n</current_form_state>`,
@@ -402,12 +403,13 @@ export function planHostImport(
       skipped.push({ what: body.slice(0, 80), reason: "Predlagani vnos ne obstaja v obrazcu." });
       continue;
     }
+    const name = item.title.trim() || stayLabel.get(item.categoryId)?.label || "Vnos";
     if (plain(item.body)) {
-      skipped.push({ what: `${item.title}: ${body.slice(0, 60)}`, reason: "Vnos že ima besedilo; uvoz ga ne prepiše." });
+      skipped.push({ what: `${name}: ${body.slice(0, 60)}`, reason: "Vnos že ima besedilo; uvoz ga ne prepiše." });
       continue;
     }
     if (item.categoryKey === "house" && patch.houseRulesParking !== undefined) {
-      skipped.push({ what: `${item.title}: ${body.slice(0, 60)}`, reason: "Hišni red je že izpolnjen iz istega uvoza." });
+      skipped.push({ what: `${name}: ${body.slice(0, 60)}`, reason: "Hišni red je že izpolnjen iz istega uvoza." });
       continue;
     }
     canonical.push({ ...item, body: paragraphsToHtml(body) });
