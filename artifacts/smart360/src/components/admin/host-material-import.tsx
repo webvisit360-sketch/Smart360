@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { FileText, ImagePlus, Loader2, Sparkles, X } from "lucide-react";
+import { FileText, ImagePlus, Link2, Loader2, Sparkles, X } from "lucide-react";
 import { AdminButton as Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getHostOnboardingQueryKey, getOwnerOnboardingQueryKey } from "@/hooks/use-host-onboarding";
@@ -11,16 +11,19 @@ type ImportReport = {
   skipped: Array<{ what: string; reason: string }>;
   images: Array<{ filename: string; where: string }>;
   screenshots?: Array<{ filename: string; crops: number }>;
+  gpx?: Array<{ filename: string; where: string }>;
+  read?: Array<{ what: string; where: string }>;
   unassignedImages: Array<{ what: string; reason: string }>;
   cost: { model: string; inputTokens: number; outputTokens: number; usd: number | null };
 };
 
 const MAX_IMAGES = 40;
 const MAX_TEXTS = 10;
+const MAX_URLS = 5;
 
 /** Failure copy by status only; server text is never rendered. */
 function importErrorMessage(status: number): string {
-  if (status === 400) return "Gradiva ni bilo mogoče prebrati. Preverite datoteke (največ 40 slik, 10 besedil, 30 MB na datoteko, 60.000 znakov).";
+  if (status === 400) return "Gradiva ni bilo mogoče prebrati. Preverite datoteke (največ 40 slik, 10 dokumentov, 30 MB na datoteko, 60.000 znakov).";
   if (status === 409) return "Obrazec je bil medtem spremenjen ali že oddan. Osvežite stran in poskusite znova.";
   if (status === 404) return "Obrazec za to namestitev še ni odprt.";
   return "Razvrščanje gradiva ni uspelo. Poskusite znova.";
@@ -43,6 +46,7 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
+  const [urls, setUrls] = useState("");
   const [texts, setTexts] = useState<File[]>([]);
   const [images, setImages] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
@@ -52,9 +56,11 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
   const imageInput = useRef<HTMLInputElement>(null);
 
   const reset = () => {
-    setText(""); setTexts([]); setImages([]); setError(null); setReport(null);
+    setText(""); setUrls(""); setTexts([]); setImages([]); setError(null); setReport(null);
   };
-  const canSubmit = !busy && (text.trim().length > 0 || texts.length > 0 || images.length > 0);
+  const urlCount = urls.split(/\s+/).filter(Boolean).length;
+  const canSubmit = !busy && urlCount <= MAX_URLS &&
+    (text.trim().length > 0 || urlCount > 0 || texts.length > 0 || images.length > 0);
 
   const submit = async () => {
     setBusy(true);
@@ -62,6 +68,7 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
     try {
       const body = new FormData();
       if (text.trim()) body.append("text", text);
+      if (urls.trim()) body.append("urls", urls);
       texts.forEach((file) => body.append("texts", file, file.name));
       images.forEach((file) => body.append("images", file, file.name));
       const res = await fetch(`/api/admin/tenants/${tenantId}/host/onboarding/form/import`, {
@@ -72,7 +79,7 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
         return;
       }
       setReport(await res.json() as ImportReport);
-      setText(""); setTexts([]); setImages([]);
+      setText(""); setUrls(""); setTexts([]); setImages([]);
       void queryClient.invalidateQueries({ queryKey: getOwnerOnboardingQueryKey(tenantId) });
       void queryClient.invalidateQueries({ queryKey: getHostOnboardingQueryKey(`/api/admin/tenants/${tenantId}/host/onboarding/form`) });
     } catch {
@@ -97,7 +104,7 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
         <DialogHeader>
           <DialogTitle>Uvozi gradivo v obrazec</DialogTitle>
           <DialogDescription>
-            Prilepite besedila ali naložite datoteke, fotografije, videe in posnetke zaslona. Agent prebere tudi besedilo na posnetkih zaslona, iz njih izreže fotografije in vse razporedi v ustrezne kategorije obrazca. Izpolnjenih polj uvoz ne prepiše in v vodnik ne piše.
+            Prilepite besedila in spletne povezave ali naložite PDF-je, GPX, fotografije, videe in posnetke zaslona. Agent prebere besedilo, strani PDF in spletne strani, izbere fotografije in poti GPX ter vse razporedi v ustrezne kategorije obrazca. Izpolnjenih polj uvoz ne prepiše in v vodnik ne piše.
           </DialogDescription>
         </DialogHeader>
 
@@ -110,12 +117,24 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
             data-testid="input-import-text"
             disabled={busy}
           />
+          <label className="block">
+            <span className="flex items-center gap-1.5 text-sm font-medium text-[#121A14]"><Link2 className="w-4 h-4" />Spletne povezave</span>
+            <textarea
+              value={urls}
+              onChange={(event) => setUrls(event.target.value)}
+              placeholder={"https://… (ena povezava na vrstico, največ 5)"}
+              className="mt-1.5 w-full min-h-[72px] rounded-[10px] border border-[#E8EBE6] bg-white p-3 text-sm text-[#121A14] focus:outline-none focus:ring-2 focus:ring-[#157347]/30"
+              data-testid="input-import-urls"
+              disabled={busy}
+            />
+            {urlCount > MAX_URLS && <span className="block text-xs mt-1" style={{ color: "#DD9A2B" }}>Največ {MAX_URLS} povezav na uvoz.</span>}
+          </label>
           <div className="flex flex-wrap gap-2">
-            <input ref={textInput} type="file" multiple accept=".txt,.md,.csv,text/plain,text/markdown,text/csv" className="hidden"
+            <input ref={textInput} type="file" multiple accept=".pdf,.gpx,.txt,.md,.csv,application/pdf,text/plain,text/markdown,text/csv" className="hidden" data-testid="input-import-documents"
               onChange={(event) => { addFiles(event.target.files, "texts"); event.target.value = ""; }} />
             <input ref={imageInput} type="file" multiple accept="image/*,video/*" className="hidden" data-testid="input-import-images"
               onChange={(event) => { addFiles(event.target.files, "images"); event.target.value = ""; }} />
-            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => textInput.current?.click()}><FileText className="w-4 h-4 mr-2" />Besedilne datoteke</Button>
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => textInput.current?.click()}><FileText className="w-4 h-4 mr-2" />Dokumenti: PDF, GPX, besedila</Button>
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => imageInput.current?.click()}><ImagePlus className="w-4 h-4 mr-2" />Slike, videi, posnetki zaslona</Button>
           </div>
           {texts.length + images.length > 0 && (
@@ -124,7 +143,7 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
               {images.map((file, index) => <FileChip key={`i${index}`} name={file.name} disabled={busy} onRemove={() => setImages((prev) => prev.filter((_, i) => i !== index))} />)}
             </ul>
           )}
-          <p className="text-xs text-[#66716A]">Agent razpozna vsebino slik; ime datoteke po kraju ali temi (npr. »Plaža Strunjan.jpg«) pomaga. Video dodeli po imenu datoteke. Največ {MAX_IMAGES} slik ali videov (do 30 MB) in {MAX_TEXTS} besedilnih datotek na uvoz.</p>
+          <p className="text-xs text-[#66716A]">Agent razpozna vsebino slik; ime datoteke po kraju ali temi (npr. »Plaža Strunjan.jpg«) pomaga. Video dodeli po imenu datoteke. S spletne strani prebere besedilo, fotografije in povezane PDF-je ter GPX (brez podstrani). Največ {MAX_IMAGES} slik ali videov, {MAX_TEXTS} dokumentov (do 30 MB) in {MAX_URLS} povezav na uvoz. Uvoz lahko traja nekaj minut.</p>
           {error && <p role="alert" className="text-sm rounded-[10px] border px-3 py-2 text-[#121A14]" style={{ borderColor: "#DD9A2B" }}>{error}</p>}
           <div className="flex justify-end">
             <Button onClick={() => void submit()} disabled={!canSubmit} data-testid="button-run-import">
@@ -135,12 +154,14 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
 
         {report && <div data-testid="import-report">
           <p className="text-sm text-[#121A14]">
-            Razporejeno: <strong>{report.placed.length}</strong> · slik: <strong>{report.images.length}</strong> · preskočeno: <strong>{report.skipped.length + report.unassignedImages.length}</strong>
+            Razporejeno: <strong>{report.placed.length}</strong> · slik: <strong>{report.images.length}</strong>{report.gpx?.length ? <> · poti GPX: <strong>{report.gpx.length}</strong></> : null} · preskočeno: <strong>{report.skipped.length + report.unassignedImages.length}</strong>
           </p>
+          <ReportList title="Prebrani dokumenti in spletne strani" tone="ok" rows={report.read ?? []} />
           <ReportList title="Razporejeno v obrazec" tone="ok" rows={report.placed} />
           <ReportList title="Prebrani posnetki zaslona" tone="ok" rows={(report.screenshots ?? []).map((row) => ({ what: row.filename, where: row.crops ? `besedilo razporejeno zgoraj · izrezanih fotografij: ${row.crops}` : "besedilo razporejeno zgoraj · brez fotografij za izrez" }))} />
           <ReportList title="Slike" tone="ok" rows={report.images.map((row) => ({ what: row.filename, where: row.where }))} />
-          <ReportList title="Slike brez mesta" tone="warn" rows={report.unassignedImages} />
+          <ReportList title="Poti GPX" tone="ok" rows={(report.gpx ?? []).map((row) => ({ what: row.filename, where: row.where }))} />
+          <ReportList title="Slike in poti brez mesta" tone="warn" rows={report.unassignedImages} />
           <ReportList title="Preskočeno" tone="warn" rows={report.skipped} />
           <p className="mt-4 text-xs text-[#66716A]">
             Strošek: {report.cost.usd === null ? "ni sporočen" : `${report.cost.usd.toFixed(4)} USD`} · {report.cost.inputTokens.toLocaleString("sl-SI")} vhodnih in {report.cost.outputTokens.toLocaleString("sl-SI")} izhodnih žetonov

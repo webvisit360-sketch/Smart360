@@ -40,6 +40,8 @@ export type HostImportModelOutput = {
       reason: string;
     }>;
   }>;
+  /** GPX tracks → the entry whose route they are. */
+  gpx?: Array<{ filename: string; target: string; activity: "cycling" | "hiking" | "running" | ""; reason: string }>;
   unplaced: Array<{ excerpt: string; reason: string }>;
 };
 
@@ -103,6 +105,12 @@ export const HOST_IMPORT_SCHEMA = obj({
       reason: str,
     })),
   })),
+  gpx: arr(obj({
+    filename: str,
+    target: str,
+    activity: { type: "string", enum: ["cycling", "hiking", "running", ""] },
+    reason: str,
+  })),
   unplaced: arr(obj({ excerpt: str, reason: str })),
 });
 
@@ -122,6 +130,7 @@ export function buildHostImportPrompt(
   context: HostImportContext,
   material: string,
   imageNames: string[],
+  gpxFiles: Array<{ filename: string; summary: string }> = [],
 ): { system: string; user: string } {
   const d = context.data;
   const stayItems = (d.canonicalItems ?? []).filter((row) => row.sectionKey === "stay");
@@ -151,10 +160,11 @@ export function buildHostImportPrompt(
       .map((row) => ({ itemId: row.id, title: row.title })),
     placeEntries: (d.canonicalItems ?? [])
       .filter((row) => ["explore", "services"].includes(row.sectionKey) && row.categoryKey !== "events")
-      .map((row) => ({ itemId: row.id, title: row.title })),
+      .map((row) => ({ itemId: row.id, categoryKey: row.categoryKey, title: row.title, hasGpx: Boolean(row.gpxRoute) })),
   };
   const system = [
-    "You sort a tourist accommodation host's raw material into the Smart360 onboarding form.",
+    "You sort a tourist accommodation host's raw material into the Smart360 onboarding form. Work like a careful senior editor: read every source completely (pasted text, documents, PDF pages, web pages, pictures), cross-check facts between sources, prefer what the host states about the own accommodation, and pick for every fact and picture the single most fitting place in the form.",
+    "Sources: material blocks starting with '--- name ---' are text files, PDF text layers (the same PDF is also shown page by page as pictures named '<pdf> — stran N', read those for tables, prices and layout) and web pages (with URL, title, description, contact links and JSON-LD structured data: use name, address, telephone, email, check-in/out times, amenities and geo data from it). Ignore website chrome: menus, cookie notices, booking widgets, newsletter forms, legal text and adverts.",
     "Write all values in the language of the material (normally Slovenian). Never invent facts, prices, phones, times, or places that are not in the material.",
     "fields: fill a value only if the material states it; otherwise return an empty string. Times are HH:MM (24h). website must be a full https:// URL. houseRulesParking holds house rules and parking instructions as plain text paragraphs separated by blank lines.",
     "contacts: people/phone numbers guests should call about the accommodation itself (event contacts belong in that event's description). offers: things the host sells or rents, with price text exactly as written, categoryId from offerCategories (use the best match; empty string if none fits).",
@@ -166,6 +176,8 @@ export function buildHostImportPrompt(
     "images: one row for EVERY uploaded file (filename exactly as in the header). kind: \"photo\" = a real photograph (or a video) to use as it is; \"screenshot\" = a screen capture or scanned page; \"other\" = logo, map, icon, document without a usable photograph.",
     "Image targets: an itemId from stayEntries, offerEntries, eventEntries or placeEntries, or a ref from newEntries, matching what the picture SHOWS (use the filename and the surrounding text of a screenshot as hints); \"accommodation\" for general photos of the host's own accommodation (exterior, rooms, pool, garden, view) when no entry fits better; empty string when nothing fits (also for places that exist only as new recommendations).",
     "For kind photo: target = where the whole photo belongs, crops = []. For kind screenshot/other: target = \"\" and crops lists every real photograph inside it that belongs to an entry: candidate = the id of the magenta outlined region (c1, c2, ...) when that region is exactly the photo, otherwise \"\" and give the photo's box x0,y0,x1,y1 in per-mille (0-1000) of the image width and height; never crop maps, logos, icons, buttons, ads, text or user avatars. reason: one short Slovenian sentence.",
+    "PDF pictures: '<pdf> — fotografija N' are the photographs embedded in that PDF at full quality; prefer them and never also crop the same photograph from its '<pdf> — stran N' page picture (pages are kind screenshot; crop from a page only a photograph that is not given separately). Pictures named '<domain> — <file>' come from a web page (its URL and alt text are in the header); treat them as kind photo and target them only when they clearly show the entry's subject, otherwise leave the target empty.",
+    "gpx: one row for EVERY file in gpx_files. target = itemId from placeEntries (a route, trail, bike or hike entry, ideally one with hasGpx=false whose title matches the track name, start point or the text that links to it), or empty string when no entry fits; activity = cycling, hiking or running from the material (empty if unknown and no target).",
     "unplaced: any material you could not place, with a short Slovenian reason.",
     "Place each piece of information exactly once: if it matches an existing stay entry (e.g. parking), put it in entryTexts or newEntries, not also in houseRulesParking.",
     "Recommendation and offer names are proper names as a guest would see them (e.g. \"Restavracija Bujol\", \"Simonov zaliv\"), capitalised, without filler words.",
@@ -174,6 +186,7 @@ export function buildHostImportPrompt(
   const user = [
     `<current_form_state>\n${JSON.stringify(state)}\n</current_form_state>`,
     `<uploaded_files>\n${JSON.stringify(imageNames)}\n</uploaded_files>`,
+    `<gpx_files>\n${JSON.stringify(gpxFiles)}\n</gpx_files>`,
     `<material>\n${material}\n</material>`,
   ].join("\n");
   return { system, user };
@@ -202,6 +215,7 @@ export type HostImportPlan = {
   }>;
   /** Screenshots that were read (their text is sorted above). */
   screenshots: Array<{ filename: string; crops: number }>;
+  gpx: Array<{ filename: string; itemId: string; activity: "cycling" | "hiking" | "running"; where: string }>;
   unassignedImages: HostImportSkip[];
 };
 
@@ -255,6 +269,7 @@ export function planHostImport(
   /** Detected photo regions per screenshot filename. */
   candidates: Record<string, Array<{ id: string; box: ImportBox }>> = {},
   videoNames: ReadonlySet<string> = new Set(),
+  gpxNames: string[] = [],
 ): HostImportPlan {
   const d = context.data;
   const patch: Partial<HostOnboardingData> = {};
@@ -469,10 +484,31 @@ export function planHostImport(
     }
     screenshots.push({ filename, crops });
   }
+  const gpx: HostImportPlan["gpx"] = [];
+  const gpxProposals = new Map((out.gpx ?? []).map((row) => [row.filename, row]));
+  const gpxTaken = new Set<string>();
+  for (const filename of gpxNames) {
+    const proposal = gpxProposals.get(filename);
+    const item = proposal ? items.get(proposal.target) : undefined;
+    if (!proposal || !item) {
+      unassignedImages.push({ what: filename, reason: proposal?.reason || "Pot GPX ne ustreza nobenemu vnosu." });
+      continue;
+    }
+    if (!proposal.activity) {
+      unassignedImages.push({ what: filename, reason: "Dejavnost poti (kolo, pohod, tek) ni razvidna." });
+      continue;
+    }
+    if (item.gpxRoute || gpxTaken.has(item.id)) {
+      unassignedImages.push({ what: filename, reason: `Vnos »${entryName(item)}« že ima pot GPX; uvoz je ne zamenja.` });
+      continue;
+    }
+    gpxTaken.add(item.id);
+    gpx.push({ filename, itemId: item.id, activity: proposal.activity, where: `Pot GPX → vnos »${entryName(item)}«` });
+  }
   for (const row of out.unplaced ?? []) {
     if (row.excerpt.trim()) skipped.push({ what: row.excerpt.trim().slice(0, 120), reason: row.reason });
   }
-  return { patch, placed, skipped, images, unassignedImages, screenshots };
+  return { patch, placed, skipped, images, unassignedImages, screenshots, gpx };
 }
 
 function newEntry(id: string, category: Category, title: string, body: string): HostOnboardingCanonicalItem {
@@ -496,7 +532,9 @@ export const hostImportModel: HostImportModel = async (input) => {
   const { openai } = await import("@workspace/integrations-openai-ai-server");
   const response = await openai.chat.completions.create({
     model: HOST_IMPORT_MODEL,
-    max_completion_tokens: 32_768,
+    // The owner asked for the most thorough reading of mixed material.
+    reasoning_effort: "high",
+    max_completion_tokens: 48_000,
     messages: [
       { role: "system", content: input.system },
       {
@@ -518,7 +556,7 @@ export const hostImportModel: HostImportModel = async (input) => {
       type: "json_schema",
       json_schema: { name: "host_onboarding_import", strict: true, schema: input.schema as Record<string, unknown> },
     },
-  }, { signal: AbortSignal.timeout(300_000) });
+  }, { signal: AbortSignal.timeout(420_000) });
   const content = response.choices[0]?.message?.content;
   const provider = response as unknown as {
     cost?: number;

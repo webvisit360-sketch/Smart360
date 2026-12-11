@@ -287,12 +287,13 @@ function pinnedHttpsFetch(
   });
 }
 
-async function readLimitedText(response: Response, maxBytes: number, signal?: AbortSignal): Promise<string> {
+/** Bounded body read; shared with the operator material import. */
+export async function readLimitedBytes(response: Response, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array> {
   const declaredLength = Number(response.headers.get("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
     throw new CreatorSourcePolicyError("Response exceeds the configured size limit.", "response-too-large");
   }
-  if (!response.body) return "";
+  if (!response.body) return new Uint8Array(0);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let bytes = 0;
@@ -329,6 +330,11 @@ async function readLimitedText(response: Response, maxBytes: number, signal?: Ab
     combined.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  return combined;
+}
+
+async function readLimitedText(response: Response, maxBytes: number, signal?: AbortSignal): Promise<string> {
+  const combined = await readLimitedBytes(response, maxBytes, signal);
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(combined);
   } catch {
@@ -336,13 +342,15 @@ async function readLimitedText(response: Response, maxBytes: number, signal?: Ab
   }
 }
 
-async function guardedFetch(
+export async function guardedFetch(
   initialUrl: string,
   options: {
     fetchFn?: FetchFn;
     lookupFn?: LookupFn;
-    allowedRedirectOrigins: ReadonlySet<string>;
+    /** "any-public": every hop is still DNS/IP checked (operator import). */
+    allowedRedirectOrigins: ReadonlySet<string> | "any-public";
     accept: string;
+    userAgent?: string;
     beforeRequest?: (url: URL, redirectIndex: number) => void;
     timeoutMs?: number;
   },
@@ -361,7 +369,7 @@ async function guardedFetch(
     let response: Response;
     try {
       const headers = {
-        "user-agent": CREATOR_CRAWLER_USER_AGENT,
+        "user-agent": options.userAgent ?? CREATOR_CRAWLER_USER_AGENT,
         accept: options.accept,
       };
       response = options.fetchFn
@@ -395,7 +403,7 @@ async function guardedFetch(
       );
     }
     const next = new URL(canonicalizeCreatorSourceUrl(new URL(location, current).href));
-    if (!options.allowedRedirectOrigins.has(next.origin)) {
+    if (options.allowedRedirectOrigins !== "any-public" && !options.allowedRedirectOrigins.has(next.origin)) {
       release();
       throw new CreatorSourcePolicyError(
         `Redirect origin is not on the approved area list: ${next.origin}`,

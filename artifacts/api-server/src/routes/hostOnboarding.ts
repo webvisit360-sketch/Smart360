@@ -4,6 +4,16 @@ import sharp from "sharp";
 import multer from "multer";
 import { cropImportImage, prepareImportImage, type PreparedImportImage } from "../lib/hostImportVision";
 import {
+  emptyExpandedSource,
+  gpxSummary,
+  mergeSources,
+  parseImportUrls,
+  readPdf,
+  readWebSource,
+  WEB_MAX_URLS,
+  type ImportVisualSource,
+} from "../lib/hostImportSources";
+import {
   AllocateHostOnboardingPhotoUploadBody,
   AutosaveHostOnboardingBody,
   ConfirmHostOnboardingSubmissionBody,
@@ -1709,6 +1719,22 @@ function decodedFilename(originalname: string): string {
 }
 
 const TEXT_FILE_RE = /\.(txt|md|markdown|csv|text)$/i;
+/** Extracted (PDF/web) text joins the pasted material up to this size. */
+const IMPORT_EXTRACTED_MAX_CHARS = 120_000;
+
+/** An in-memory file in the shape the media pipeline accepts. */
+function memoryFile(name: string, buffer: Buffer, mimetype: string): Express.Multer.File {
+  return {
+    fieldname: "import", originalname: name, encoding: "7bit", mimetype, buffer, size: buffer.length,
+    destination: "", filename: "", path: "", stream: undefined as never,
+  };
+}
+
+const VISUAL_ROLE_LABEL: Record<ImportVisualSource["role"], string> = {
+  "pdf-page": "stran dokumenta PDF",
+  "pdf-image": "fotografija, vdelana v PDF",
+  "web-image": "fotografija s spletne strani",
+};
 
 /**
  * Import-only: a photo the model recognised as a general photo of the
@@ -1774,7 +1800,7 @@ router.post(
   (req, res, next) => {
     importUpload(req, res, (error: unknown) => {
       if (error) {
-        mediaFail(res, 400, "Datotek ni bilo mogoče prebrati (največ 40 slik in 10 besedilnih datotek, do 30 MB na datoteko).");
+        mediaFail(res, 400, "Datotek ni bilo mogoče prebrati (največ 40 slik in 10 dokumentov, do 30 MB na datoteko).");
         return;
       }
       next();
@@ -1792,15 +1818,31 @@ router.post(
     const parts: string[] = [];
     const pasted = typeof req.body?.text === "string" ? req.body.text.trim() : "";
     if (pasted) parts.push(pasted);
+    const sources = emptyExpandedSource();
     for (const file of files["texts"] ?? []) {
       const name = decodedFilename(file.originalname);
+      if (/\.pdf$/i.test(name) || file.mimetype === "application/pdf") {
+        mergeSources(sources, await readPdf(name, file.buffer));
+        continue;
+      }
+      if (/\.gpx$/i.test(name)) {
+        const summary = gpxSummary(file.buffer);
+        if (summary) sources.gpx.push({ name, buffer: file.buffer, summary });
+        else skippedFiles.push({ what: name, reason: "Datoteka GPX ni veljavna." });
+        continue;
+      }
       if (!TEXT_FILE_RE.test(name) && !file.mimetype.startsWith("text/")) {
-        skippedFiles.push({ what: name, reason: "Podprte so samo besedilne datoteke (.txt, .md, .csv)." });
+        skippedFiles.push({ what: name, reason: "Podprti so PDF, GPX in besedilne datoteke (.txt, .md, .csv)." });
         continue;
       }
       parts.push(`--- ${name} ---\n${file.buffer.toString("utf8").trim()}`);
     }
-    const images: Array<{ name: string; file: Express.Multer.File }> = [];
+    const links = parseImportUrls(req.body?.urls);
+    for (const bad of links.invalid) skippedFiles.push({ what: bad, reason: "Povezava ni veljaven spletni naslov." });
+    for (const url of links.urls.slice(WEB_MAX_URLS)) {
+      skippedFiles.push({ what: url, reason: `Na en uvoz je mogočih največ ${WEB_MAX_URLS} povezav.` });
+    }
+    const images: Array<{ name: string; file: Express.Multer.File; label?: string }> = [];
     const seen = new Set<string>();
     for (const file of files["images"] ?? []) {
       const name = decodedFilename(file.originalname);
@@ -1815,12 +1857,12 @@ router.post(
       seen.add(name);
       images.push({ name, file });
     }
-    const material = parts.join("\n\n");
-    if (!material && !images.length) {
-      fail(res, 400, "Dodajte besedilo ali slike.");
+    const typed = parts.join("\n\n");
+    if (!typed && !images.length && !sources.texts.length && !sources.visuals.length && !sources.gpx.length && !links.urls.length) {
+      fail(res, 400, "Dodajte besedilo, datoteke ali povezave.");
       return;
     }
-    if (material.length > HOST_IMPORT_MAX_TEXT_CHARS) {
+    if (typed.length > HOST_IMPORT_MAX_TEXT_CHARS) {
       fail(res, 400, "Besedilo je predolgo (največ 60.000 znakov na uvoz). Razdelite ga na več uvozov.");
       return;
     }
@@ -1833,18 +1875,46 @@ router.post(
       fail(res, 409, "Oddanega obrazca ni več mogoče spreminjati.");
       return;
     }
+    for (const url of links.urls.slice(0, WEB_MAX_URLS)) mergeSources(sources, await readWebSource(url));
+    skippedFiles.push(...sources.skipped);
+    // Extracted visuals join the uploads (uploads first), under one cap.
+    for (const visual of sources.visuals) {
+      if (seen.has(visual.name)) continue;
+      if (images.length >= HOST_IMPORT_MAX_IMAGES) {
+        skippedFiles.push({ what: visual.name, reason: `Na en uvoz agent pregleda največ ${HOST_IMPORT_MAX_IMAGES} slik.` });
+        continue;
+      }
+      seen.add(visual.name);
+      const label = [
+        VISUAL_ROLE_LABEL[visual.role],
+        visual.origin ? `vir ${visual.origin}` : null,
+        visual.hint ? `opis »${visual.hint}«` : null,
+      ].filter(Boolean).join("; ");
+      images.push({ name: visual.name, file: memoryFile(visual.name, visual.buffer, visual.mimetype), label });
+    }
+    const gpxByName = new Map<string, (typeof sources.gpx)[number]>();
+    for (const track of sources.gpx) {
+      let name = track.name;
+      for (let n = 2; gpxByName.has(name); n += 1) name = `${track.name} (${n})`;
+      gpxByName.set(name, { ...track, name });
+    }
+    let extracted = sources.texts.join("\n\n");
+    if (extracted.length > IMPORT_EXTRACTED_MAX_CHARS) {
+      extracted = `${extracted.slice(0, IMPORT_EXTRACTED_MAX_CHARS)}\n[… skrajšano]`;
+      skippedFiles.push({ what: "Besedilo dokumentov in strani", reason: "Predolgo; upoštevanih je prvih 120.000 znakov." });
+    }
+    const material = [typed, extracted].filter(Boolean).join("\n\n");
     const context = {
       data: current.round.draftData,
       contentSections: current.contentSections,
       recommendationCategories: current.categories,
     };
-    const imageNames = images.map((row) => row.name);
     // Every picture is shown to the model; screenshots get their photo
     // regions detected and outlined so crops are pixel-exact.
     const prepared = new Map<string, PreparedImportImage>();
     const videoNames = new Set<string>();
     const visuals: HostImportVisual[] = [];
-    for (const [index, { name, file }] of images.entries()) {
+    for (const [index, { name, file, label }] of images.entries()) {
       if (file.mimetype.startsWith("video/")) {
         videoNames.add(name);
         visuals.push({ filename: name, header: `[Slika ${index + 1}] ${name} — video (vidno samo ime datoteke)`, dataUrl: null });
@@ -1856,18 +1926,27 @@ router.post(
         const regions = image.candidates.length
           ? `; označena območja fotografij: ${image.candidates.map(({ id, box }) => `${id} [${box.x0},${box.y0},${box.x1},${box.y1}]`).join(", ")}`
           : "; brez samodejno označenih območij";
-        visuals.push({ filename: name, header: `[Slika ${index + 1}] ${name} — ${image.width} × ${image.height} px${regions}`, dataUrl: image.modelDataUrl });
+        visuals.push({ filename: name, header: `[Slika ${index + 1}] ${name}${label ? ` (${label})` : ""} — ${image.width} × ${image.height} px${regions}`, dataUrl: image.modelDataUrl });
       } catch {
         skippedFiles.push({ what: name, reason: "Slike ni bilo mogoče prebrati." });
       }
     }
     const readable = images.filter((row) => videoNames.has(row.name) || prepared.has(row.name));
     const readableNames = readable.map((row) => row.name);
-    if (!material && !readable.length) {
-      fail(res, 400, "Nobene datoteke ni bilo mogoče prebrati.");
+    if (!material && !readable.length && !gpxByName.size) {
+      res.json({
+        placed: [], skipped: skippedFiles, images: [], screenshots: [], gpx: [], read: sources.read, unassignedImages: [],
+        cost: { model: HOST_IMPORT_MODEL, inputTokens: 0, outputTokens: 0, usd: 0 },
+      });
       return;
     }
-    const prompt = buildHostImportPrompt(context, material || "(samo slike)", readableNames);
+    const prompt = buildHostImportPrompt(
+      context, material || "(samo slike)", readableNames,
+      [...gpxByName.values()].map((track) => ({
+        filename: track.name,
+        summary: track.origin ? `${track.summary}; vir ${track.origin}` : track.summary,
+      })),
+    );
     let modelResult;
     try {
       modelResult = await hostImportModel({ ...prompt, schema: HOST_IMPORT_SCHEMA, images: visuals });
@@ -1884,6 +1963,7 @@ router.post(
       context, modelResult.content, readableNames,
       Object.fromEntries([...prepared].map(([name, image]) => [name, image.candidates])),
       videoNames,
+      [...gpxByName.keys()],
     );
     if (Object.keys(plan.patch).length) {
       const merged = ConfirmHostOnboardingSubmissionBody.safeParse({
@@ -1915,6 +1995,26 @@ router.post(
     const placedImages: Array<{ filename: string; where: string }> = [];
     const imageFailures: Array<{ what: string; reason: string }> = [];
     const byName = new Map(images.map((row) => [row.name, row.file]));
+    const placedGpx: Array<{ filename: string; where: string }> = [];
+    for (const target of plan.gpx) {
+      const track = gpxByName.get(target.filename)!;
+      const stored = await storeGpxUpload(
+        memoryFile(track.name.endsWith(".gpx") ? track.name : `${track.name}.gpx`, track.buffer, "application/gpx+xml"),
+        target.activity, actor.tenantId,
+      );
+      if (!stored.ok) {
+        if (stored.status >= 500) req.log.error({ err: stored.cause }, "host onboarding import GPX failed");
+        imageFailures.push({ what: target.filename, reason: stored.error });
+        continue;
+      }
+      const outcome = await mutateHostPackage(actor.tenantId, actor.hostUserId, setPackageGpx(target.itemId, stored.route));
+      if (!outcome.ok) {
+        await stored.object.delete({ ignoreNotFound: true }).catch(() => undefined);
+        imageFailures.push({ what: target.filename, reason: outcome.message });
+        continue;
+      }
+      placedGpx.push({ filename: target.filename, where: target.where });
+    }
     for (const target of plan.images) {
       const itemId = target.itemId ?? (target.newTitle ? titleToId.get(target.newTitle) : undefined);
       const source = byName.get(target.source);
@@ -1968,6 +2068,8 @@ router.post(
       skipped: [...skippedFiles, ...plan.skipped],
       images: placedImages,
       screenshots: plan.screenshots,
+      gpx: placedGpx,
+      read: sources.read,
       unassignedImages: [...plan.unassignedImages, ...imageFailures],
       cost: {
         model: HOST_IMPORT_MODEL,

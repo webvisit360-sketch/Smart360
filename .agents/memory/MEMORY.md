@@ -82,4 +82,4 @@
 - [Runtime weather](weather-runtime-boundary.md) — Living Guide only, outside snapshots; process-local cache does not guarantee a shared quota across replicas or restarts.
 - [Permission test fidelity](permission-test-fidelity.md) — use the real central gate, explicit management mode, and await the actual denial response.
 - [Test run scope](test-run-scope.md) — targeted tests for small fixes; full suites only before publish (owner request).
-- [Host import vision](host-import-vision.md) — server-detected crop boxes, model picks; general-photos target; restart API before probing.
+- [Host import vision](host-import-vision.md) — server-detected crop boxes, model picks; PDF/web/GPX sources; restart API before probing.
