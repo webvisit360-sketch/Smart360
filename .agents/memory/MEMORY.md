@@ -83,3 +83,4 @@
 - [Permission test fidelity](permission-test-fidelity.md) — use the real central gate, explicit management mode, and await the actual denial response.
 - [Test run scope](test-run-scope.md) — targeted tests for small fixes; full suites only before publish (owner request).
 - [Host import vision](host-import-vision.md) — server-detected crop boxes, model picks; PDF/web/GPX sources; restart API before probing.
+- [Publish failure without a build record](publish-failure-no-build.md) — the failure happened before a build; check quickly, then ask for the exact dialog error.
