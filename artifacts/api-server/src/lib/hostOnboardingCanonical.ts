@@ -409,6 +409,9 @@ async function replaceItems(
     } else {
       const [created] = await tx.insert(itemsTable).values({
         ...values,
+        // New priced offers are orderable like »Najem opreme« / »Domači
+        // izdelki« (owner, Dec 2026). Existing entries keep their switch.
+        orderEnabled: sectionKey === "offer" && Boolean(row.price?.trim()),
       }).returning({ id: itemsTable.id });
       retained.push(created!.id);
     }

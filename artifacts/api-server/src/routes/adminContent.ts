@@ -829,6 +829,47 @@ router.get("/admin/categories/:id/place-search", async (req, res): Promise<void>
   }
 });
 
+/**
+ * Turns guest ordering on or off for every entry of one Ponudba category
+ * (e.g. »Wellness & Spa« like »Najem opreme«). Only the order switch changes;
+ * titles, texts, prices and photos stay as they are. Draft only: guests see
+ * it after publish.
+ */
+router.post("/admin/categories/:id/ordering", async (req, res): Promise<void> => {
+  const categoryId = firstParam(req.params["id"]);
+  const enabled = (req.body ?? {}).enabled;
+  if (typeof enabled !== "boolean") {
+    res.status(400).json({ error: "Manjka vrednost »enabled«." });
+    return;
+  }
+  const [category] = await db.select({ label: categoriesTable.label, sectionKey: sectionsTable.key })
+    .from(categoriesTable)
+    .innerJoin(sectionsTable, eq(categoriesTable.sectionId, sectionsTable.id))
+    .where(and(eq(categoriesTable.id, categoryId), isNull(categoriesTable.deletedAt), isNull(sectionsTable.deletedAt)));
+  if (!category) {
+    res.status(404).json({ error: "Category not found" });
+    return;
+  }
+  if (category.sectionKey !== "offer") {
+    res.status(409).json({ error: "Naročanje za celo kategorijo je na voljo samo v Ponudbi." });
+    return;
+  }
+  const updated = await db.update(itemsTable).set({ orderEnabled: enabled })
+    .where(and(eq(itemsTable.categoryId, categoryId), isNull(itemsTable.deletedAt), sql`${itemsTable.orderEnabled} IS DISTINCT FROM ${enabled}`))
+    .returning({ id: itemsTable.id });
+  if (updated.length) {
+    const ctx = await tenantContextForCategory(categoryId);
+    await logChange({
+      ...ctx,
+      action: "update",
+      entity: "category",
+      detail: category.label,
+      summary: auditSummary(enabled ? "Vklopljeno naročanje za vse vnose v kategoriji" : "Izklopljeno naročanje za vse vnose v kategoriji", category.label),
+    });
+  }
+  res.json({ updated: updated.length });
+});
+
 router.post("/admin/categories/:id/places", async (req, res): Promise<void> => {
   const parsed = CreateAdminPlaceBody.safeParse(req.body);
   if (!parsed.success) {

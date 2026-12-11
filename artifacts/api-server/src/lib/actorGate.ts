@@ -247,6 +247,7 @@ export const ADMIN_ROUTE_REGISTRY: RouteSpec[] = [
   { method: "post", path: "/admin/categories/:id/items", binding: e("category") },
   { method: "get", path: "/admin/categories/:id/place-search", binding: opEntity("category") },
   { method: "post", path: "/admin/categories/:id/places", binding: opEntity("category") },
+  { method: "post", path: "/admin/categories/:id/ordering", binding: e("category") },
   { method: "patch", path: "/admin/items/:id", binding: e("item") },
   { method: "post", path: "/admin/items/:id/gpx", binding: e("item") },
   { method: "delete", path: "/admin/items/:id/gpx", binding: e("item") },

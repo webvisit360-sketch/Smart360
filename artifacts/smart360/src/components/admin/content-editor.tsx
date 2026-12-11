@@ -2464,6 +2464,42 @@ export function categoryAddLabel(sectionKey?: string): "Dodaj vnos" | "Dodaj pon
   return "Dodaj vnos";
 }
 
+/** Ponudba: one switch for guest ordering of every entry in the category. */
+function CategoryOrdering({ tenantId, categoryId, items }: { tenantId: string; categoryId: string; items: Item[] }) {
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const orderable = items.filter((item) => item.orderEnabled).length;
+  const all = orderable === items.length;
+  const toggle = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/categories/${categoryId}/ordering`, {
+        method: "POST", credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled: !all }),
+      });
+      if (!res.ok) {
+        setError(res.status === 403 ? "Za to nimate dovoljenja." : "Naročanja ni bilo mogoče spremeniti. Poskusite znova.");
+        return;
+      }
+      await refreshTenantAfterAdminWrite(queryClient, tenantId);
+    } catch {
+      setError("Povezava ni uspela. Poskusite znova.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E8EBE6] bg-white px-3 py-2" data-testid={`category-ordering-${categoryId}`}>
+    <span className="text-[13px] text-[#66716A]">Naročanje: <strong className="text-[#121A14]">{orderable} / {items.length}</strong> vnosov</span>
+    <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void toggle()} data-testid={`button-category-ordering-${categoryId}`}>
+      {busy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}{all ? "Izklopi naročanje za vse" : "Omogoči naročanje za vse"}
+    </Button>
+    {error && <p role="alert" className="w-full text-[13px] rounded-[8px] border px-2 py-1.5 text-[#121A14]" style={{ borderColor: "#DD9A2B" }}>{error}</p>}
+  </div>;
+}
+
 function CategoryBlock({ category, tenantId, sectionKey, sectionCategories, isExplore, allCategories, operatorPlaceCreation }: { category: Category; tenantId: string; sectionKey?: string; sectionCategories?: Category[]; isExplore?: boolean; allCategories?: Category[]; operatorPlaceCreation: boolean }) {
   const [editOpen, setEditOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -2530,6 +2566,8 @@ function CategoryBlock({ category, tenantId, sectionKey, sectionCategories, isEx
             <Pencil className="w-3.5 h-3.5" /> Uredi
           </button>}
         </div>
+
+        {sectionKey === "offer" && <CategoryOrdering tenantId={tenantId} categoryId={category.id} items={items} />}
 
         <div className="space-y-1.5">
           {items.map((item) => (
