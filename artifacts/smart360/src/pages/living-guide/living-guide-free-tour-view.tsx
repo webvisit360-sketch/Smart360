@@ -6,8 +6,16 @@ import { distanceMeters } from "../../lib/live-tour";
 
 export type FreeTourActivity = "cycling" | "hiking" | "running";
 
+/**
+ * Owner paused tour recording for every guide (Dec 2026): a web app cannot
+ * record GPS once the phone locks or sleeps. Tenant switches and recorded
+ * data stay untouched; set to false to bring the recorder back.
+ */
+export const TOUR_RECORDING_PAUSED = true;
+
 /** Published tenant flag only; default OFF (missing/any non-true value → off). */
-export function isTourRecordingEnabled(tenant: unknown): boolean {
+export function isTourRecordingEnabled(tenant: unknown, paused = TOUR_RECORDING_PAUSED): boolean {
+  if (paused) return false;
   return (tenant as { tourRecordingEnabled?: boolean } | null)?.tourRecordingEnabled === true;
 }
 

@@ -23,11 +23,13 @@ test("free tour keys exist in all four languages", () => {
 });
 
 test("flag is default off and published-true only", () => {
-  assert.equal(isTourRecordingEnabled(null), false);
-  assert.equal(isTourRecordingEnabled({}), false);
-  assert.equal(isTourRecordingEnabled({ tourRecordingEnabled: "true" }), false);
-  assert.equal(isTourRecordingEnabled({ tourRecordingEnabled: false }), false);
-  assert.equal(isTourRecordingEnabled({ tourRecordingEnabled: true }), true);
+  assert.equal(isTourRecordingEnabled(null, false), false);
+  assert.equal(isTourRecordingEnabled({}, false), false);
+  assert.equal(isTourRecordingEnabled({ tourRecordingEnabled: "true" }, false), false);
+  assert.equal(isTourRecordingEnabled({ tourRecordingEnabled: false }, false), false);
+  assert.equal(isTourRecordingEnabled({ tourRecordingEnabled: true }, false), true);
+  // Owner pause (Dec 2026): hidden everywhere even when the tenant switch is on.
+  assert.equal(isTourRecordingEnabled({ tourRecordingEnabled: true }), false);
 });
 
 test("intro renders three activities, selected running state and privacy", () => {

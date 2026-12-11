@@ -1183,6 +1183,7 @@ export default function AdminTenantEdit() {
                   <div>
                     <Label htmlFor="tour-recording-enabled">SNEMANJE TUR</Label>
                     <p className="text-xs text-muted-foreground">Gostje lahko v vodniku posnamejo svojo kolesarsko, pohodniško ali tekaško turo. Vidno po objavi sprememb.</p>
+                    <p className="text-xs font-semibold text-[#121A14] mt-1" data-testid="text-tour-recording-paused">Snemanje tur je začasno ustavljeno za vse vodnike; gostje ga ne vidijo ne glede na to stikalo.</p>
                   </div>
                   <Switch id="tour-recording-enabled" data-testid="switch-tour-recording" checked={formData.tourRecordingEnabled}
                     onCheckedChange={(checked) => setFormData((previous) => ({ ...previous, tourRecordingEnabled: checked }))} />

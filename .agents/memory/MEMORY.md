@@ -86,3 +86,4 @@
 - [Publish failure without a build record](publish-failure-no-build.md) — the failure happened before a build; check quickly, then ask for the exact dialog error.
 - [Cover media modes](cover-media-modes.md) — server-owned cover URLs, empty-mode fallback, SQL edits bypass guest cache.
 - [Import agent learning](import-agent-learning.md) — lessons steer placement only; global; proposals staged, operator-confirmed; placements must follow accepted moves.
+- [Tour recording paused](tour-recording-paused.md) — owner paused recorder globally; re-enable only on his explicit word; web cannot record GPS while phone sleeps.
