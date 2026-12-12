@@ -52,7 +52,36 @@ type Tip = { text: string; rect: DOMRect };
  * on touch) a button shows what it does. The floating »Pomoč« button turns
  * it on or off; the choice is remembered on this device.
  */
+/** Visible sidebar slot for the toggle (owner, Dec 2026: the floating button
+ * covered the sidebar footer). Hidden slots (mobile) fall back to floating. */
+function findSlot(): HTMLElement | null {
+  const slot = document.querySelector<HTMLElement>("[data-admin-help-slot]");
+  return slot && slot.getClientRects().length > 0 ? slot : null;
+}
+
+function useHelpSlot(): HTMLElement | null {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setSlot(findSlot()));
+    };
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("resize", update);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+  return slot;
+}
+
 export function AdminHelpLayer({ bottomOffset = 16 }: { bottomOffset?: number }) {
+  const slot = useHelpSlot();
   const [enabled, setEnabled] = useState(readEnabled);
   const [tip, setTip] = useState<Tip | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -177,37 +206,53 @@ export function AdminHelpLayer({ bottomOffset = 16 }: { bottomOffset?: number })
     noticeTimer.current = window.setTimeout(() => setNotice(null), 4000);
   };
 
-  return createPortal(
-    <div style={{ fontFamily: 'Archivo, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
-      <button
-        type="button"
-        onClick={toggle}
-        aria-pressed={enabled}
-        data-admin-help-ignore
-        data-testid="button-admin-help-toggle"
-        title={enabled ? "Izklopi pomoč pri gumbih" : "Vklopi pomoč pri gumbih"}
-        style={{ left: 12, bottom: `calc(${bottomOffset}px + env(safe-area-inset-bottom))` }}
-        className={`fixed z-[60] flex h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] font-bold shadow-md transition-colors ${
-          enabled
-            ? "border-[#157347] bg-[#157347] text-white hover:bg-[#12643D]"
-            : "border-[#E8EBE6] bg-white text-[#66716A] hover:text-[#121A14]"
-        }`}
-      >
-        <CircleHelp className="h-4 w-4" aria-hidden />
-        Pomoč: {enabled ? "vklopljena" : "izklopljena"}
-      </button>
-      {notice && (
-        <div
-          role="status"
-          style={{ left: 12, bottom: `calc(${bottomOffset + 44}px + env(safe-area-inset-bottom))` }}
-          className="pointer-events-none fixed z-[60] max-w-[280px] rounded-[10px] border border-[#E8EBE6] bg-white px-3 py-2 text-[13px] leading-snug text-[#121A14] shadow-lg"
-        >
-          {notice}
-        </div>
+  const font = { fontFamily: 'Archivo, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' };
+  const colors = enabled
+    ? "border-[#157347] bg-[#157347] text-white hover:bg-[#12643D]"
+    : "border-[#E8EBE6] bg-white text-[#66716A] hover:text-[#121A14]";
+  const button = (floating: boolean) => (
+    <button
+      type="button"
+      onClick={toggle}
+      aria-pressed={enabled}
+      data-admin-help-ignore
+      data-testid="button-admin-help-toggle"
+      data-placement={floating ? "floating" : "sidebar"}
+      title={enabled ? "Izklopi pomoč pri gumbih" : "Vklopi pomoč pri gumbih"}
+      style={floating ? { left: 12, bottom: `calc(${bottomOffset}px + env(safe-area-inset-bottom))`, ...font } : font}
+      className={`${floating ? "fixed z-[60] shadow-md" : "self-start"} flex h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] font-bold transition-colors ${colors}`}
+    >
+      <CircleHelp className="h-4 w-4" aria-hidden />
+      Pomoč: {enabled ? "vklopljena" : "izklopljena"}
+    </button>
+  );
+
+  return (
+    <>
+      {slot && createPortal(
+        <>
+          {button(false)}
+          {notice && <div role="status" className="mt-2 max-w-[260px] rounded-[10px] border border-[#E8EBE6] bg-white px-3 py-2 text-[13px] leading-snug text-[#121A14]" style={font}>{notice}</div>}
+        </>,
+        slot,
       )}
-      {tip && <HelpBubble tip={tip} />}
-    </div>,
-    document.body,
+      {createPortal(
+        <div style={font}>
+          {!slot && button(true)}
+          {!slot && notice && (
+            <div
+              role="status"
+              style={{ left: 12, bottom: `calc(${bottomOffset + 44}px + env(safe-area-inset-bottom))` }}
+              className="pointer-events-none fixed z-[60] max-w-[280px] rounded-[10px] border border-[#E8EBE6] bg-white px-3 py-2 text-[13px] leading-snug text-[#121A14] shadow-lg"
+            >
+              {notice}
+            </div>
+          )}
+          {tip && <HelpBubble tip={tip} />}
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 

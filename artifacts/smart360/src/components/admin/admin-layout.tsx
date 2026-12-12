@@ -109,6 +109,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             <LogOut className="mr-2 h-4 w-4" />
             Odjava
           </Button>
+          <div data-admin-help-slot className="mt-3 flex flex-col" />
         </div>
       </aside>
 

@@ -1021,6 +1021,7 @@ export default function AdminTenantEdit() {
               </button>
             </>
           )}
+          <div data-admin-help-slot className="mt-3 flex flex-col" />
         </div>
       </aside>
 
