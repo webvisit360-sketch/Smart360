@@ -100,7 +100,8 @@ export function validateSchedule(draft: ScheduleDraft): string | null {
         !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(draft.timeTo)) {
       return "Vnesite začetek in konec dogodka (ure in minute) ali pustite obe uri prazni za ves dan (tedenski dogodek takrat potrebuje sezono od–do).";
     }
-    if (draft.timeTo <= draft.timeFrom) return "Konec dogodka mora biti pozneje kot začetek istega dne.";
+    // An earlier end means the next day (e.g. 22:00–02:00), owner Dec 2026.
+    if (draft.timeTo === draft.timeFrom) return "Konec dogodka mora biti drugačen od začetka.";
   }
   if (draft.type === "weekly") {
     if (draft.validFrom && !validDate(draft.validFrom)) return "Začetek sezone mora biti veljaven datum.";
@@ -172,6 +173,9 @@ export function EventScheduleEditor({ draft, onChange, disabled, error }: {
         <div className="space-y-1"><Label htmlFor="event-time-from">Od</Label><Input id="event-time-from" type="time" value={draft.timeFrom} onChange={(e) => set({ timeFrom: e.target.value })} disabled={disabled} /></div>
         <div className="space-y-1"><Label htmlFor="event-time-to">Do</Label><Input id="event-time-to" type="time" value={draft.timeTo} onChange={(e) => set({ timeTo: e.target.value })} disabled={disabled} /></div>
       </div>
+      {draft.timeFrom && draft.timeTo && draft.timeTo < draft.timeFrom && (
+        <p className="text-[13px] text-[#66716A]" data-testid="event-ends-next-day">Konec je naslednji dan (čez polnoč).</p>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1"><Label htmlFor="event-location">Lokacija (neobvezno)</Label><Input id="event-location" value={draft.locationText} onChange={(e) => set({ locationText: e.target.value })} disabled={disabled} /></div>
         <div className="space-y-1"><Label htmlFor="event-age">Starost (neobvezno)</Label><Input id="event-age" placeholder="npr. 18+" value={draft.ageText} onChange={(e) => set({ ageText: e.target.value })} disabled={disabled} /></div>

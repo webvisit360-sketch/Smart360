@@ -56,14 +56,15 @@ test("editing a weekly schedule preserves the current values and submits only we
   });
 });
 
-test("times are same-day and extras can stay unspecified", () => {
+test("an earlier end means the next day; equal times are rejected; extras can stay unspecified", () => {
   const draft = scheduleDraft();
   draft.date = "2026-02-30";
   draft.timeFrom = "23:30";
   draft.timeTo = "00:05";
   assert.match(validateSchedule(draft) ?? "", /datum/);
   draft.date = "2026-02-28";
-  assert.match(validateSchedule(draft) ?? "", /Konec dogodka/);
+  // 23:30–00:05 ends after midnight (owner, Dec 2026).
+  assert.equal(validateSchedule(draft), null);
   draft.timeTo = "23:30";
   assert.match(validateSchedule(draft) ?? "", /Konec dogodka/);
   draft.timeTo = "23:40";

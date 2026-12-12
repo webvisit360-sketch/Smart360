@@ -13,7 +13,7 @@ Legacy conversion happens only on a successful editor save: preserve the origina
 
 **Why:** The owner explicitly approved missing-end validation rather than inventing durations or backfilling existing entries. Old published entries remain readable without an end.
 
-**How to apply:** New schedules require a same-day increasing time range. Missing camp/outside classification stays unknown; missing prices are omitted rather than described as free. Onboarding schedule fields were explicitly deferred, not the normal entry editor.
+**How to apply:** New schedules require a time range; since Dec 12 2026 (owner) an end earlier than the start means the next day (22:00–02:00), listed on the start day only; equal times stay invalid. Missing camp/outside classification stays unknown; missing prices are omitted rather than described as free. Onboarding schedule fields were explicitly deferred, not the normal entry editor.
 
 The supplied program-dogodkov-dizajn HTML is binding for the guest program and detail, with real calendar dates rather than its illustrative date range.
 

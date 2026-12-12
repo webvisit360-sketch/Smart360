@@ -32,8 +32,10 @@ export function validateEventSchedule(value: unknown): { success: true; data: Ev
   // with both bounds (e.g. »Od 26. 11. do 1. 1.«). Never a single empty time.
   const allDay = schedule.timeFrom === "" && schedule.timeTo === "" &&
     (schedule.type === "once" || (typeof schedule.validFrom === "string" && typeof schedule.validTo === "string"));
-  if (!allDay && (!validTime(schedule.timeFrom) || !validTime(schedule.timeTo) || schedule.timeTo <= schedule.timeFrom)) {
-    return fail("obvezni čas od–do mora biti HH:MM, konec pa isti dan pozneje od začetka.");
+  // An end earlier than the start ends on the next day (owner, Dec 2026:
+  // »31. 12. od 22:00 do 02:00«). Equal times are never a valid range.
+  if (!allDay && (!validTime(schedule.timeFrom) || !validTime(schedule.timeTo) || schedule.timeTo === schedule.timeFrom)) {
+    return fail("obvezni čas od–do mora biti HH:MM, konec pa različen od začetka (zgodnejši konec pomeni naslednji dan).");
   }
   if (("validFrom" in schedule && !validDate(schedule.validFrom)) ||
     ("validTo" in schedule && !validDate(schedule.validTo)) ||

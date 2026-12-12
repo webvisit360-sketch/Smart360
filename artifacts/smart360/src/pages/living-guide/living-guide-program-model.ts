@@ -108,7 +108,8 @@ export function normalizeEventSchedule(raw: unknown): EventSchedule | null {
   if (!allDay) {
     if (typeof s.timeFrom !== "string" || !TIME_RE.test(s.timeFrom)) return null;
     if (typeof s.timeTo !== "string" || !TIME_RE.test(s.timeTo)) return null;
-    if (s.timeTo <= s.timeFrom) return null;
+    // timeTo < timeFrom = ends the next day (listed on the start day only).
+    if (s.timeTo === s.timeFrom) return null;
   }
   const out: EventSchedule = { type: s.type, timeFrom: s.timeFrom as string, timeTo: s.timeTo as string };
   if (s.type === "once") {

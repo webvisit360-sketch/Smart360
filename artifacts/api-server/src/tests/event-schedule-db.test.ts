@@ -14,6 +14,8 @@ import { validateEventSchedule } from "../lib/eventSchedule";
 test("schedule validation rejects missing end, invalid calendar, duplicate days, extras and season order", () => {
   const base = { type: "weekly", days: ["mon"], timeFrom: "08:00", timeTo: "09:00" };
   assert.equal(validateEventSchedule(base).success, true);
+  // An earlier end ends the next day (owner, Dec 2026).
+  assert.equal(validateEventSchedule({ type: "once", date: "2026-12-31", timeFrom: "22:00", timeTo: "02:00" }).success, true);
   for (const bad of [
     { ...base, timeTo: undefined }, { ...base, timeTo: "08:00" },
     { ...base, days: ["mon", "mon"] }, { ...base, days: [] },

@@ -87,7 +87,9 @@ test("once occurs only on its date; invalid schedules rejected", () => {
   assert.equal(occurrencesOn(rows, "2026-08-21").length, 0);
   assert.equal(normalizeEventSchedule({ type: "once", date: "2026-08-20", timeFrom: "10:00" }), null, "once requires timeTo");
   assert.equal(normalizeEventSchedule({ type: "weekly", days: [], timeFrom: "10:00", timeTo: "11:00" }), null);
-  assert.equal(normalizeEventSchedule({ type: "weekly", days: ["mon"], timeFrom: "11:00", timeTo: "10:00" }), null);
+  assert.equal(normalizeEventSchedule({ type: "weekly", days: ["mon"], timeFrom: "10:00", timeTo: "10:00" }), null);
+  // An earlier end is the next day (e.g. New Year's Eve 22:00–02:00).
+  assert.deepEqual(normalizeEventSchedule({ type: "once", date: "2026-12-31", timeFrom: "22:00", timeTo: "02:00" }), { type: "once", date: "2026-12-31", timeFrom: "22:00", timeTo: "02:00" });
 });
 
 test("legacy eventStart: naive = Ljubljana wall time, offset converted, no end/badge", () => {

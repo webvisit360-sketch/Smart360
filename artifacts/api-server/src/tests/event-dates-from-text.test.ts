@@ -46,3 +46,9 @@ test("several terms, several times or an end-only date are never guessed", () =>
   assert.equal(r.schedule.validFrom, "2026-12-17");
   assert.equal(r.schedule.validTo, "2026-12-19");
 });
+
+test("a range past midnight ends the next day", () => {
+  const r = eventDateFromText("31. 12. 2026 od 22:00 do 02:00. Silvestrovanje.");
+  assert.ok(r && r.kind === "schedule");
+  assert.deepEqual(r.schedule, { type: "once", date: "2026-12-31", timeFrom: "22:00", timeTo: "02:00" });
+});

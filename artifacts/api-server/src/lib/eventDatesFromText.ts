@@ -72,8 +72,8 @@ function times(text: string): { from: string; to: string | null } | null | "many
   for (const span of text.matchAll(SPAN)) {
     const from = clock(span[1]!, span[2]!);
     const to = clock(span[3]!, span[4]!);
-    // A span past midnight cannot be a same-day schedule; keep only the start.
-    if (from && to) found.set(`${from}-${to}`, to > from ? { from, to } : { from, to: null });
+    // An earlier end is the next day (»od 22:00 do 02:00«).
+    if (from && to && from !== to) found.set(`${from}-${to}`, { from, to });
   }
   if (!found.size) {
     for (const at of text.matchAll(AT)) {
