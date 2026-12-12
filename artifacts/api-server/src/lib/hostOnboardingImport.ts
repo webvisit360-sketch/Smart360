@@ -64,11 +64,11 @@ export type HostImportModel = (input: {
   costUsd: number | null;
 }>;
 
-const SCALAR_FIELDS = [
+export const SCALAR_FIELDS = [
   "accommodationName", "address", "guestPhone", "guestEmail", "website",
   "checkInFrom", "checkOutUntil", "wifiName", "wifiPassword", "houseRulesParking",
 ] as const;
-type ScalarField = typeof SCALAR_FIELDS[number];
+export type ScalarField = typeof SCALAR_FIELDS[number];
 
 export const SCALAR_LABELS: Record<ScalarField, string> = {
   accommodationName: "Ime nastanitve",
@@ -312,7 +312,7 @@ export function htmlToParagraphs(html: string | null | undefined): string {
     .filter(Boolean).join("\n\n");
 }
 
-function validScalar(key: ScalarField, value: string): boolean {
+export function validScalar(key: ScalarField, value: string): boolean {
   if (key === "guestEmail") return EMAIL_RE.test(value);
   if (key === "website") {
     try {

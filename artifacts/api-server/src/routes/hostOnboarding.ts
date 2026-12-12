@@ -108,6 +108,13 @@ import {
   hostImportModel,
   planHostImport,
 } from "../lib/hostOnboardingImport";
+import {
+  HOST_UPDATE_PATCH_KEYS,
+  HOST_UPDATE_SCHEMA,
+  buildHostUpdatePrompt,
+  planHostUpdate,
+  type HostUpdateModelOutput,
+} from "../lib/hostImportUpdate";
 
 const router: IRouter = Router();
 const storage = new ObjectStorageService();
@@ -1615,6 +1622,143 @@ const RESET_KEEP = new Set<string>([...RESET_KEEP_AREAS, "photos"]);
 
 // Operator conversation with the import agent about the current form
 // (what is empty, what is missing). Read-only; the overview is computed here.
+// ---------------------------------------------------------------------------
+// »Posodobi podatke« (operator only, owner Dec 2026): for a guide copied from
+// another one, the agent overwrites only what the operator's text gives as
+// new data. Step 1 returns an old → new preview and writes nothing; step 2
+// (the operator's »Potrdi spremembe«) saves exactly that preview into the
+// package. The guide changes only with »Prenesi v vodnik«.
+// ---------------------------------------------------------------------------
+router.post(`${OPERATOR_FORM_BASE}/import/update`, async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
+  if (!actor) return;
+  if (!actor.operator) {
+    fail(res, 404, "Not found");
+    return;
+  }
+  const pasted = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  const fieldUrls = typeof req.body?.urls === "string" ? req.body.urls : "";
+  if (pasted.length > HOST_IMPORT_MAX_TEXT_CHARS) {
+    fail(res, 400, "Besedilo je predolgo (največ 60.000 znakov).");
+    return;
+  }
+  const links = parseImportUrls([fieldUrls, ...urlsInText(pasted)].join("\n"));
+  if (!pasted && !links.urls.length) {
+    fail(res, 400, "Vpišite, kaj je pri tej nastanitvi drugače.");
+    return;
+  }
+  const current = await currentHostOnboarding(actor.tenantId, actor.hostUserId);
+  if (!current) {
+    fail(res, 404, "Obrazec za to namestitev še ni odprt.");
+    return;
+  }
+  if (current.round.status !== "draft") {
+    fail(res, 409, "Oddanega obrazca ni več mogoče spreminjati.");
+    return;
+  }
+  const skipped: Array<{ what: string; reason: string }> = links.invalid.map((bad) => ({ what: bad, reason: "Povezava ni veljaven spletni naslov." }));
+  const sources = emptyExpandedSource();
+  const crawl = newCrawlBudget();
+  for (const url of links.urls.slice(0, WEB_MAX_URLS)) mergeSources(sources, await readWebSource(url, crawl));
+  skipped.push(...sources.skipped);
+  const material = [pasted, sources.texts.join("\n\n").slice(0, IMPORT_EXTRACTED_MAX_CHARS)].filter(Boolean).join("\n\n");
+  const [tenant] = await db.select({ whatsapp: tenantsTable.whatsapp }).from(tenantsTable).where(eq(tenantsTable.id, actor.tenantId));
+  const context = {
+    data: current.round.draftData,
+    contentSections: current.contentSections,
+    recommendationCategories: current.categories,
+    whatsapp: tenant?.whatsapp ?? "",
+  };
+  let modelResult;
+  try {
+    modelResult = await hostImportModel({ ...buildHostUpdatePrompt(context, material), schema: HOST_UPDATE_SCHEMA });
+  } catch (error) {
+    req.log.error({ err: error, tenantId: actor.tenantId }, "host onboarding update model failed");
+    fail(res, 502, "Agent trenutno ni uspel. Poskusite znova.");
+    return;
+  }
+  if (!modelResult.content) {
+    fail(res, 502, "Agent ni vrnil rezultata. Poskusite znova.");
+    return;
+  }
+  const plan = planHostUpdate(context, modelResult.content as unknown as HostUpdateModelOutput);
+  req.log.info({
+    tenantId: actor.tenantId, operation: "host_onboarding_update_preview",
+    changes: plan.changes.length, skipped: plan.skipped.length, costUsd: modelResult.costUsd,
+  }, "Host onboarding update preview");
+  res.json({
+    revision: current.round.revision,
+    canonicalRevision: current.canonicalRevision,
+    patch: plan.patch,
+    whatsapp: plan.whatsapp,
+    changes: plan.changes,
+    skipped: [...skipped, ...plan.skipped],
+    read: sources.read,
+    cost: { model: HOST_IMPORT_MODEL, inputTokens: modelResult.inputTokens, outputTokens: modelResult.outputTokens, usd: modelResult.costUsd },
+  });
+});
+
+router.post(`${OPERATOR_FORM_BASE}/import/update/confirm`, async (req, res): Promise<void> => {
+  const actor = await hostActor(req, res);
+  if (!actor) return;
+  if (!actor.operator) {
+    fail(res, 404, "Not found");
+    return;
+  }
+  const body = req.body ?? {};
+  const patch = body.patch;
+  const whatsapp = body.whatsapp;
+  if (
+    typeof body.revision !== "number" || typeof body.canonicalRevision !== "string" ||
+    !patch || typeof patch !== "object" || Array.isArray(patch) ||
+    Object.keys(patch).some((key) => !HOST_UPDATE_PATCH_KEYS.has(key)) ||
+    (whatsapp !== null && whatsapp !== undefined && (typeof whatsapp !== "string" || !/^\+?[0-9][0-9 ()/.-]{4,28}$/.test(whatsapp.trim())))
+  ) {
+    fail(res, 400, "Neveljavne spremembe.");
+    return;
+  }
+  const current = await currentHostOnboarding(actor.tenantId, actor.hostUserId);
+  if (!current) {
+    fail(res, 404, "Obrazec za to namestitev še ni odprt.");
+    return;
+  }
+  if (Object.keys(patch).length) {
+    const merged = ConfirmHostOnboardingSubmissionBody.safeParse({
+      round: current.round.round,
+      revision: current.round.revision,
+      data: { ...current.round.draftData, ...patch },
+    });
+    if (!merged.success || !merged.data.data || !dataFormatsAreValid(merged.data.data)) {
+      fail(res, 422, "Sprememb ni bilo mogoče shraniti v obrazec.");
+      return;
+    }
+    const saved = await saveHostOnboarding(
+      actor.tenantId, actor.hostUserId, body.revision, patch as Partial<HostOnboardingData>, body.canonicalRevision,
+    );
+    if (!saved.ok) {
+      fail(res, saved.kind === "submitted" ? 409 : saved.kind === "stale" ? 409 : 422, saved.kind === "stale"
+        ? "Obrazec je bil medtem spremenjen. Zaženite posodobitev znova."
+        : saved.kind === "submitted" ? "Oddanega obrazca ni več mogoče spreminjati." : "Sprememb ni bilo mogoče shraniti v obrazec.");
+      return;
+    }
+  }
+  // WhatsApp is a guide contact setting outside the form package: it is a
+  // draft change like any admin settings edit (guests see it after Publish).
+  if (typeof whatsapp === "string" && whatsapp.trim()) {
+    await db.transaction(async (tx) => {
+      await tx.update(tenantsTable).set({ whatsapp: whatsapp.trim(), hasUnpublishedChanges: true })
+        .where(eq(tenantsTable.id, actor.tenantId));
+    });
+    await logChange({
+      tenantId: actor.tenantId,
+      action: "update",
+      entity: "tenant",
+      summary: "Posodobljen WhatsApp (agent »Posodobi podatke«)",
+    });
+  }
+  res.json({ ok: true });
+});
+
 router.post(`${OPERATOR_FORM_BASE}/import/ask`, async (req, res): Promise<void> => {
   const actor = await hostActor(req, res);
   if (!actor) return;

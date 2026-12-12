@@ -16,6 +16,7 @@ import { MediaCheckDialog } from "@/components/admin/media-check-dialog";
 import { TenantReadinessPopover } from "@/components/admin/tenant-readiness-popover";
 import { CleanupTrashDialog } from "@/components/admin/cleanup-trash-dialog";
 import { slugify } from "@/components/admin/slug-field";
+import { NewGuideAgent } from "@/components/admin/new-guide-agent";
 import {
   formatSlovenianCount,
   MESSAGE_COUNT_FORMS,
@@ -67,6 +68,8 @@ export default function AdminDashboard() {
   const [copySlug, setCopySlug] = useState("");
   const [copySlugTouched, setCopySlugTouched] = useState(false);
   const [copyError, setCopyError] = useState("");
+  // A copy proposed by the Agent continues straight into the new guide's form.
+  const [copyToForm, setCopyToForm] = useState(false);
   const [cleanupError, setCleanupError] = useState<{ id: string; message: string } | null>(null);
   const cleanupMutation = useCleanupIncompleteCopy({ mutation: {
     onSuccess: () => {
@@ -88,6 +91,14 @@ export default function AdminDashboard() {
         queryClient.invalidateQueries({ queryKey: getListTenantOverviewQueryKey() });
         queryClient.invalidateQueries({ queryKey: ["/api/admin/storage/usage"] });
         setCopySource(null);
+        if (copyToForm) {
+          const id = result.tenant.id;
+          void fetch(`${import.meta.env.BASE_URL}api/admin/tenants/${id}/host/onboarding/open`, {
+            method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}",
+          }).then((res) => setLocation(res.ok ? `/admin/tenants/${id}/obrazec` : `/admin/tenants/${id}`))
+            .catch(() => setLocation(`/admin/tenants/${id}`));
+          return;
+        }
         setLocation(`/admin/tenants/${result.tenant.id}`);
       },
       onError: (error: any) => {
@@ -174,9 +185,16 @@ export default function AdminDashboard() {
           <h1 className="text-3xl font-bold tracking-tight">Nadzorna plošča</h1>
           <p className="text-muted-foreground mt-1">Pregled in upravljanje namestitev</p>
         </div>
-        <Button onClick={() => { setNewName(""); setNewSlug(""); setSlugTouched(false); setNewType("apartmaji"); setCreateOpen(true); }}>
-          <Plus className="mr-2 h-4 w-4" /> Nova namestitev
-        </Button>
+        <div className="flex gap-2">
+          <NewGuideAgent onProposal={({ source, name, slug }) => {
+            duplicateMutation.reset(); setCopyError("");
+            setCopyName(name); setCopySlug(slug); setCopySlugTouched(!!slug); setCopyToForm(true);
+            setCopySource({ id: source.id, name: source.name });
+          }} />
+          <Button onClick={() => { setNewName(""); setNewSlug(""); setSlugTouched(false); setNewType("apartmaji"); setCreateOpen(true); }}>
+            <Plus className="mr-2 h-4 w-4" /> Nova namestitev
+          </Button>
+        </div>
       </div>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
@@ -451,7 +469,7 @@ export default function AdminDashboard() {
                             size="sm"
                             onClick={() => {
                               setCopySource({ id: tenant.id, name: tenant.name });
-                              setCopyName(""); setCopySlug(""); setCopySlugTouched(false);
+                              setCopyName(""); setCopySlug(""); setCopySlugTouched(false); setCopyToForm(false);
                               setCopyError(""); duplicateMutation.reset();
                             }}
                           >

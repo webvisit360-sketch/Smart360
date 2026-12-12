@@ -160,6 +160,9 @@ export const ADMIN_ROUTE_REGISTRY: RouteSpec[] = [
     ["post", "/import"],
     // »Vprašaj agenta«: read-only questions about the form's gaps.
     ["post", "/import/ask"],
+    // »Posodobi podatke«: overwrite preview (no write), then the operator's
+    // confirmation saves exactly that preview into the package.
+    ["post", "/import/update"], ["post", "/import/update/confirm"],
     // Import agent experience: category proposals and placement lessons
     // (categorisation only, never content).
     ["post", "/import/category-proposal"],
@@ -173,6 +176,7 @@ export const ADMIN_ROUTE_REGISTRY: RouteSpec[] = [
   { method: "get", path: "/admin/overview", binding: OWNER },
   { method: "get", path: "/admin/enquiries", binding: OWNER },
   { method: "get", path: "/admin/tenants", binding: OWNER },
+  { method: "post", path: "/admin/agent/new-guide", binding: OWNER },
   { method: "get", path: "/admin/tenants/overview", binding: OWNER },
   { method: "get", path: "/admin/tenants/:id/changelog", binding: T_ID },
   { method: "post", path: "/admin/tenants/:id/operator-entry", binding: OWNER },

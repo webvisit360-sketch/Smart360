@@ -5,6 +5,7 @@ import { AdminButton as Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getHostOnboardingQueryKey, getOwnerOnboardingQueryKey } from "@/hooks/use-host-onboarding";
 import { HostImportChat, type ChatMessage } from "./host-import-chat";
+import { HostImportUpdate } from "./host-import-update";
 import { CategoryProposalList, ImportLessonsPanel, type CategoryProposal } from "./host-import-lessons";
 
 type Line = { what: string; where?: string; reason?: string };
@@ -56,7 +57,7 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [lastReport, setLastReport] = useState<ImportReport | null>(null);
-  const [tab, setTab] = useState<"import" | "chat" | "lessons">("import");
+  const [tab, setTab] = useState<"import" | "update" | "chat" | "lessons">("import");
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const textInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
@@ -112,18 +113,20 @@ export function HostMaterialImport({ tenantId }: { tenantId: string }) {
         <DialogHeader>
           <DialogTitle>Uvozni agent</DialogTitle>
           <DialogDescription>
-            Prilepite besedila in spletne povezave ali naložite PDF-je, GPX, fotografije, videe in posnetke zaslona. Agent prebere besedilo, strani PDF in spletne strani, izbere fotografije in poti GPX ter vse razporedi v ustrezne kategorije obrazca. Izpolnjenih polj uvoz ne prepiše in v vodnik ne piše.
+            Prilepite besedila in spletne povezave ali naložite PDF-je, GPX, fotografije, videe in posnetke zaslona. Agent prebere besedilo, strani PDF in spletne strani, izbere fotografije in poti GPX ter vse razporedi v ustrezne kategorije obrazca. Izpolnjenih polj uvoz ne prepiše in v vodnik ne piše. Za dvojnik drugega vodnika uporabite »Posodobi podatke«: tam agent po vaši potrditvi prepiše navedeno.
           </DialogDescription>
         </DialogHeader>
 
         <div role="tablist" aria-label="Način" className="flex rounded-[10px] border border-[#E8EBE6] bg-[#F4F6F2] p-1 text-sm">
-          {([["import", "Uvoz gradiva"], ["chat", "Vprašaj agenta"], ["lessons", "Izkušnje"]] as const).map(([key, label]) => <button
+          {([["import", "Uvoz gradiva"], ["update", "Posodobi podatke"], ["chat", "Vprašaj agenta"], ["lessons", "Izkušnje"]] as const).map(([key, label]) => <button
             key={key} type="button" role="tab" aria-selected={tab === key} disabled={busy}
             onClick={() => setTab(key)}
             className={`flex-1 rounded-[8px] px-3 py-1.5 font-semibold ${tab === key ? "bg-white text-[#121A14] shadow-sm" : "text-[#66716A]"}`}
             data-testid={`tab-import-${key}`}
           >{label}</button>)}
         </div>
+
+        {tab === "update" && <HostImportUpdate tenantId={tenantId} />}
 
         {tab === "lessons" && <ImportLessonsPanel tenantId={tenantId} />}
 

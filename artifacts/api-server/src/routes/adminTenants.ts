@@ -92,6 +92,7 @@ import {
 import { operatorDraftAfterWrite } from "../lib/publicationSafety";
 import { denyAuthorization } from "../lib/authorizationDenial";
 import { duplicateProject } from "../lib/duplicateProject";
+import { matchSourceGuides, newGuideModel, slugFromName } from "../lib/newGuideAgent";
 import { TenantDuplicateError } from "../lib/tenantCopyFiles";
 
 /** Public guest address for a slug (dev domain now, smart360.info later). */
@@ -1133,6 +1134,42 @@ router.delete("/admin/tenants/:id/incomplete-copy", requireOperator, async (req,
         "Čiščenje datotek ni uspelo. Nedokončana kopija ostaja na seznamu; poskusite znova.",
     });
   }
+});
+
+/**
+ * Admin »Agent«: proposes a guide copy from one sentence. Writes nothing; the
+ * operator confirms in the ordinary »Podvoji« dialog (same endpoint below).
+ */
+router.post("/admin/agent/new-guide", requireOperator, async (req, res): Promise<void> => {
+  const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  if (!text || text.length > 2000) {
+    res.status(400).json({ error: "Napišite, kateri vodnik naj agent ustvari in iz katerega." });
+    return;
+  }
+  let intent;
+  try {
+    intent = await newGuideModel(text);
+  } catch (error) {
+    req.log.error({ err: error }, "new guide agent failed");
+    res.status(502).json({ error: "Agent trenutno ni uspel. Poskusite znova." });
+    return;
+  }
+  if (!intent?.newName || !intent.sourceName) {
+    res.status(422).json({ error: "Agent ni razbral imena novega vodnika ali vodnika, ki naj ga podvoji. Primer: »Ustvari nov vodnik Hotel Keltika Izola kot dvojnik Meli Pu.«" });
+    return;
+  }
+  const tenants = await db.select({ id: tenantsTable.id, name: tenantsTable.name, slug: tenantsTable.slug }).from(tenantsTable);
+  const candidates = matchSourceGuides(intent.sourceName, tenants).slice(0, 8);
+  const base = slugFromName(intent.newName);
+  let slug = "";
+  for (let n = 1; n <= 20 && base.length >= 3; n += 1) {
+    const option = n === 1 ? base : `${base.slice(0, 40 - String(n).length - 1).replace(/-+$/, "")}-${n}`;
+    if ((await checkSlugAvailability(option)).available) {
+      slug = option;
+      break;
+    }
+  }
+  res.json({ name: intent.newName.slice(0, 200), slug, sourceHint: intent.sourceName, candidates });
 });
 
 router.post("/admin/tenants/:id/duplicate", requireOperator, async (req, res): Promise<void> => {
