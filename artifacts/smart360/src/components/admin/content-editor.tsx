@@ -1127,7 +1127,12 @@ function OrdinaryItemDialog({ mode, tenantId, categoryId, sectionKey, category: 
   const category = (rowCategory?.id === categoryId ? rowCategory : undefined)
     || sectionCategories?.find((candidate) => candidate.id === categoryId)
     || allCategories?.find((candidate) => candidate.id === categoryId);
-  const editingSchedule = isEventScheduleItem(sectionKey, category, item);
+  // Event categories always carry a Termin; any other entry (activity, tour,
+  // offer…) may opt into one (owner, Dec 2026) and then appears in Program.
+  const eventCategoryItem = isEventScheduleItem(sectionKey, category);
+  const initialScheduleOn = isEventScheduleItem(sectionKey, category, item);
+  const [scheduleOn, setScheduleOn] = useState(initialScheduleOn);
+  const editingSchedule = eventCategoryItem || scheduleOn;
   const [busy, setBusy] = useState(false);
   const itemId = mode === "edit" ? item.id : "";
   const itemEditorIdRef = useRef(itemId);
@@ -1245,7 +1250,8 @@ function OrdinaryItemDialog({ mode, tenantId, categoryId, sectionKey, category: 
     title: item?.title ?? "",
     body: item?.body ?? "",
     eventStart: toDateTimeLocal(item?.eventStart),
-    ...(editingSchedule ? { eventScheduleDraft: scheduleDraft(item?.eventSchedule, item?.eventStart) } : {}),
+    scheduleOn: initialScheduleOn,
+    eventScheduleDraft: scheduleDraft(item?.eventSchedule, item?.eventStart),
     price: item?.price ?? "",
     priceUnit: item?.priceUnit ?? "",
     phone: item?.phone ?? "",
@@ -1263,7 +1269,8 @@ function OrdinaryItemDialog({ mode, tenantId, categoryId, sectionKey, category: 
     title,
     body,
     eventStart,
-    ...(editingSchedule ? { eventScheduleDraft } : {}),
+    scheduleOn,
+    eventScheduleDraft,
     price,
     priceUnit,
     phone,
@@ -1291,7 +1298,8 @@ function OrdinaryItemDialog({ mode, tenantId, categoryId, sectionKey, category: 
       setTitle(restored.title);
       setBody(restored.body);
       setEventStart(restored.eventStart ?? "");
-      if (editingSchedule) setEventScheduleDraft(restored.eventScheduleDraft ?? scheduleDraft(item?.eventSchedule, item?.eventStart));
+      setScheduleOn(restored.scheduleOn ?? initialScheduleOn);
+      setEventScheduleDraft(restored.eventScheduleDraft ?? scheduleDraft(item?.eventSchedule, item?.eventStart));
       setPrice(restored.price);
       setPriceUnit(restored.priceUnit);
       setPhone(restored.phone);
@@ -1409,7 +1417,7 @@ function OrdinaryItemDialog({ mode, tenantId, categoryId, sectionKey, category: 
           body: body.trim() || null,
           ...(editingSchedule
             ? { eventSchedule: scheduleFromDraft(eventScheduleDraft) }
-            : { eventStart: toEventStartIso(eventStart) }),
+            : { eventStart: toEventStartIso(eventStart), ...(item?.eventSchedule ? { eventSchedule: null } : {}) }),
           price: price.trim() || null,
           priceUnit: priceUnit.trim() || null,
           phone: phone.trim() || null,
@@ -1543,6 +1551,16 @@ function OrdinaryItemDialog({ mode, tenantId, categoryId, sectionKey, category: 
         />
         <CharCounter value={title} max={BUDGET.itemTitle} />
       </div>
+      {!eventCategoryItem && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" size="sm" disabled={busy} data-testid="item-schedule-toggle"
+            data-help={scheduleOn ? "Odstrani termin s tega vnosa; po objavi ga gostje ne vidijo več v Programu." : "Doda vnosu termin (en dan, obdobje od–do ali tedensko, z uro ali brez); po objavi se prikaže v Programu."}
+            onClick={() => { setScheduleOn(!scheduleOn); setScheduleError(""); }}>
+            {scheduleOn ? "Odstrani termin" : "Dodaj termin"}
+          </Button>
+          {!scheduleOn && <span className="text-xs text-[#66716A]">Za aktivnosti in drugo, kar je vezano na datum ali obdobje.</span>}
+        </div>
+      )}
       {editingSchedule && (
         <EventScheduleEditor draft={eventScheduleDraft} onChange={setEventScheduleDraft} disabled={busy} error={scheduleError} />
       )}

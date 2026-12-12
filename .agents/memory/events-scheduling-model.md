@@ -37,3 +37,9 @@ Dec 12 2026: the owner ruled that an event's description (website text) is autho
 **Why:** a guest saw one event per day and assumed only one existed; two imported events had dates contradicting their descriptions.
 
 **How to apply:** date corrections go through the operator preview/confirm agent with a stale-value guard, never direct prod edits; the reader refuses multi-term, multi-time or end-only texts rather than guess.
+
+Dec 12 2026: the owner asked for date-only periods (»Od 17. 12. 2026 do 19. 12. 2026«) and for Termin on any entry (activity etc.), not only events.
+
+**Why:** many dated things have no hours, and not everything dated lives in the events category.
+
+**How to apply:** a period is an editor mode stored as weekly on all 7 days with both bounds (no schema change); opted-in schedules outside event categories join the Program, legacy eventStart alone does not.

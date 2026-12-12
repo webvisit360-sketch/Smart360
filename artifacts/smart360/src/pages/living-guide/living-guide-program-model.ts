@@ -213,13 +213,16 @@ export function programEntries(sections: any[] | null | undefined): {
   event: ProgramEvent;
   categoryId: string;
 }[] {
+  // Program categories contribute every dated entry; other categories (an
+  // activity, tour or offer with an opted-in Termin, owner Dec 2026) only
+  // entries that carry a real schedule, never a legacy start alone.
   return visibleRows(sections).flatMap((section) =>
-    visibleRows(section.categories)
-      .filter((category) => isProgramCategory(category, section))
-      .flatMap((category) => programItems(category).map((row) => ({
-        ...row,
-        categoryId: category.id,
-      }))),
+    visibleRows(section.categories).flatMap((category) => {
+      const program = isProgramCategory(category, section);
+      return programItems(category)
+        .filter(({ item }) => program || normalizeEventSchedule(item?.eventSchedule) !== null)
+        .map((row) => ({ ...row, categoryId: category.id }));
+    }),
   );
 }
 
@@ -362,6 +365,8 @@ export function dayShort3(code: DayCode, lang: string): string {
 export function recurrenceHint(event: ProgramEvent, lang: string): string | null {
   if (event.type !== "weekly") return null;
   const idx = event.days.map((d) => DAY_CODES.indexOf(d)).sort((a, b) => a - b);
+  // A period (every day, both bounds; owner Dec 2026) shows its dates.
+  if (idx.length === 7 && event.validFrom && event.validTo) return formatDateRange(event.validFrom, event.validTo, lang);
   if (idx.length === 7) return programLabel(lang, "daily");
   const contiguous = idx.every((v, i) => i === 0 || v === idx[i - 1]! + 1);
   if (contiguous && idx.length >= 3) {
@@ -399,6 +404,14 @@ export function weekRangeLabel(anyDayInWeek: string, lang: string): string {
   return `${dayNum(start, lang)} ${monthName(start, lang)} – ${dayNum(end, lang)} ${monthName(end, lang)}`;
 }
 /** Compact card date: "sob., 19. dec." / "Sat 19 Dec". */
+export function formatDateRange(from: string, to: string, lang: string): string {
+  const fmt = new Intl.DateTimeFormat(LOCALE[programLang(lang)], {
+    day: "numeric", month: "numeric", timeZone: "UTC",
+    ...(from.slice(0, 4) !== to.slice(0, 4) ? { year: "numeric" as const } : {}),
+  });
+  if (from === to) return fmt.format(toUtc(from));
+  return fmt.formatRange(toUtc(from), toUtc(to));
+}
 export function formatShortDate(key: string, lang: string): string {
   const l = programLang(lang);
   return new Intl.DateTimeFormat(LOCALE[l], { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(toUtc(key));

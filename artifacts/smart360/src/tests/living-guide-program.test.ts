@@ -67,9 +67,10 @@ test("aggregate Programme excludes hidden/deleted categories, sections and entri
     ] },
     { key: "events", isVisible: false, categories: [cat([item("hidden-section-item")])] },
     { key: "events", deletedAt: "2026-01-01", categories: [cat([item("deleted-section-item")])] },
-    { key: "stay", categories: [{ id: "ordinary-text", layout: "text", items: [item("not-programme")] }] },
+    // Outside programme categories only an opted-in Termin counts (owner, Dec 2026); a legacy start alone does not.
+    { key: "stay", categories: [{ id: "ordinary-text", layout: "text", items: [{ id: "not-programme", eventStart: "2026-08-20T10:00" }, item("opted-in")] }] },
   ];
-  assert.deepEqual(programEntries(sections).map((row) => row.item.id), ["visible"]);
+  assert.deepEqual(programEntries(sections).map((row) => row.item.id), ["visible", "opted-in"]);
 });
 
 test("weekly expansion respects inclusive season", () => {
@@ -293,4 +294,19 @@ test("upcoming list: each event once at its next date after the selected day, fi
   assert.deepEqual(upcomingOccurrences(rows, "2026-12-12", "in").map((r) => r.item.id), ["camp"]);
   // A running season that is on the selected day is not repeated below it.
   assert.ok(!upcomingOccurrences(rows, "2026-12-18").some((r) => r.item.id === "season"));
+});
+
+test("a period shows its dates; scheduled entries outside event categories join the programme", () => {
+  const period = normalizeEventSchedule({ type: "weekly", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], validFrom: "2026-12-17", validTo: "2026-12-19", timeFrom: "", timeTo: "" })!;
+  const ev = programEventOf({ eventSchedule: period })!;
+  assert.equal(recurrenceHint(ev, "sl"), "17.–19. 12.");
+  assert.equal(recurrenceHint({ ...ev, validTo: "2027-01-02" }, "sl"), "17. 12. 2026–2. 1. 2027");
+  assert.equal(formatTimeRange(ev, "sl"), "ves dan");
+  const activity = { id: "act-1", title: "Delavnica", eventSchedule: period };
+  const plain = { id: "act-2", title: "Kolo", eventStart: "2026-12-18T10:00" };
+  const sections = [{ id: "s", key: "explore", categories: [{ id: "c-act", key: "activities", layout: "poi", items: [activity, plain] }] }];
+  const rows = programEntries(sections);
+  assert.deepEqual(rows.map((r) => r.item.id), ["act-1"]);
+  assert.deepEqual(occurrencesOn(rows, "2026-12-18").map((r) => r.categoryId), ["c-act"]);
+  assert.equal(occurrencesOn(rows, "2026-12-20").length, 0);
 });

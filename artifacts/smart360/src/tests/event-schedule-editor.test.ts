@@ -108,3 +108,29 @@ test("isolated fixture mounts production editor, validates in memory and never c
   assert.match(fixture, /setSaved\(\{ eventSchedule: scheduleFromDraft\(draft\) \}\)/);
   assert.doesNotMatch(fixture, /\b(?:fetch|updateItem|createItem|localStorage)\s*\(/);
 });
+test("period od–do: dates only or with daily hours, stored as every-day weekly with both bounds", () => {
+  const draft = scheduleDraft();
+  draft.type = "period";
+  draft.timeFrom = ""; draft.timeTo = "";
+  assert.match(validateSchedule(draft) ?? "", /obdobja/);
+  draft.validFrom = "2026-12-19"; draft.validTo = "2026-12-17";
+  assert.match(validateSchedule(draft) ?? "", /pred prvim/);
+  draft.validFrom = "2026-12-17"; draft.validTo = "2026-12-19";
+  assert.equal(validateSchedule(draft), null);
+  const saved = scheduleFromDraft(draft);
+  assert.deepEqual(saved, { type: "weekly", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], validFrom: "2026-12-17", validTo: "2026-12-19", timeFrom: "", timeTo: "" });
+  assert.equal(scheduleDraft(saved).type, "period");
+  draft.timeFrom = "10:00";
+  assert.match(validateSchedule(draft) ?? "", /Vnesite začetek/);
+  draft.timeTo = "18:00";
+  assert.equal(validateSchedule(draft), null);
+  // A weekly schedule with only some days stays weekly.
+  assert.equal(scheduleDraft({ type: "weekly", days: ["mon"], timeFrom: "", timeTo: "", validFrom: "2026-12-01", validTo: "2026-12-31" }).type, "weekly");
+});
+
+test("any entry can opt into a Termin; removing it clears the stored schedule", () => {
+  const editor = readFileSync(new URL("../components/admin/content-editor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /const editingSchedule = eventCategoryItem \|\| scheduleOn/);
+  assert.match(editor, /item\?\.eventSchedule \? \{ eventSchedule: null \}/);
+  assert.match(editor, /Dodaj termin/);
+});
