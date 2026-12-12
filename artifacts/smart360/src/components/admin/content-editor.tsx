@@ -2432,7 +2432,7 @@ function ItemRow({ item, tenantId, category, sectionKey, sectionCategories, allC
           </span>
         )}
 
-        <button type="button" onClick={() => setEditOpen(true)} className="text-[#9AA39D] hover:text-[#157347] p-1 shrink-0 ml-1">
+        <button type="button" onClick={() => setEditOpen(true)} aria-label="Uredi kategorijo" className="text-[#9AA39D] hover:text-[#157347] p-1 shrink-0 ml-1">
           <Pencil className="w-4 h-4" />
         </button>
       </div>

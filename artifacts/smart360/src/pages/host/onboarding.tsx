@@ -1985,6 +1985,7 @@ export default function HostOnboarding() {
                               ? [...new Set([...(d.deleteOfferIds || []), offer.id])]
                               : d.deleteOfferIds,
                           }))}
+                          aria-label="Odstrani ponudbo"
                           className="flex w-10 items-center justify-center text-[#9AA39D] hover:text-[#DD9A2B] active:text-[#DD9A2B] transition-colors"
                         >
                           <X className="w-[18px] h-[18px]" strokeWidth={2.5} />

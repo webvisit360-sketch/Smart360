@@ -367,7 +367,7 @@ export function AdminLivingGuideSettings({ tenant, id }: { tenant: any; id: stri
                   }}
                 />
               </div>
-              <Button variant="ghost" size="icon" className="text-destructive" onClick={() => {
+              <Button variant="ghost" size="icon" className="text-destructive" aria-label="Izbriši mapo" onClick={() => {
                 if (confirm("Izbrišem mapo?")) {
                   deleteImageMutation.mutate({ id: img.id }, {
                     onSuccess: () => queryClient.invalidateQueries({ queryKey: getListSitePlanImagesQueryKey(id) })
