@@ -258,6 +258,32 @@ export function buildWeek(
   });
 }
 
+/** Upcoming list under the day view (owner, Dec 2026): each event once, at its
+ * first occurrence after `after`, within `horizonDays`; events already shown
+ * on the selected day are left out. Sorted by date, then time, then title. */
+export function upcomingOccurrences<T extends { item: any; event: ProgramEvent }>(
+  rows: T[],
+  after: string,
+  filter: ProgramFilter = "all",
+  { horizonDays = 60, limit = 12 }: { horizonDays?: number; limit?: number } = {},
+): Array<T & { date: string }> {
+  const from = addDays(after, 1);
+  const last = addDays(after, horizonDays);
+  return rows
+    .filter(({ event }) => matchesFilter(event, filter) && !occursOn(event, after))
+    .map((row) => {
+      const date = row.event.type === "once" ? row.event.date : nextOccurrence(row.event, from, horizonDays);
+      return date && date >= from && date <= last ? { ...row, date } : null;
+    })
+    .filter((row): row is T & { date: string } => row !== null)
+    .sort((a, b) =>
+      a.date.localeCompare(b.date) ||
+      a.event.timeFrom.localeCompare(b.event.timeFrom) ||
+      String(a.item?.title ?? "").localeCompare(String(b.item?.title ?? "")),
+    )
+    .slice(0, limit);
+}
+
 /** Next occurrence on/after `from` (bounded search), for detail without a chosen day. */
 export function nextOccurrence(event: ProgramEvent, from: string, horizonDays = 400): string | null {
   if (event.type === "once") return event.date;
@@ -299,10 +325,10 @@ const DAY3 = extendCatalog<string[]>({
   it: ["lun", "mar", "mer", "gio", "ven", "sab", "dom"],
 });
 export const PROGRAM_LABELS = extendCatalog<Record<string, string>>({
-  sl: { allDay: "ves dan", title: "Program", all: "Vse", in: "V kampu", out: "V okolici", daily: "vsak dan", time: "Ura", where: "Kje", location: "Lokacija", age: "Starost", price: "Cena", signup: "Prijava prek sporočil", empty: "Ta dan ni programa.", emptyFilter: "Ni dogodkov za ta filter.", prevWeek: "Prejšnji teden", nextWeek: "Naslednji teden", back: "Nazaj", more: "več", notePrefix: "Prijava" },
-  en: { allDay: "all day", title: "Programme", all: "All", in: "In camp", out: "Nearby", daily: "daily", time: "Time", where: "Where", location: "Location", age: "Age", price: "Price", signup: "Sign up via messages", empty: "No programme on this day.", emptyFilter: "No events for this filter.", prevWeek: "Previous week", nextWeek: "Next week", back: "Back", more: "more", notePrefix: "Sign-up" },
-  de: { allDay: "ganztägig", title: "Programm", all: "Alle", in: "Im Camp", out: "In der Umgebung", daily: "täglich", time: "Uhrzeit", where: "Wo", location: "Ort", age: "Alter", price: "Preis", signup: "Anmeldung per Nachricht", empty: "An diesem Tag kein Programm.", emptyFilter: "Keine Veranstaltungen für diesen Filter.", prevWeek: "Vorherige Woche", nextWeek: "Nächste Woche", back: "Zurück", more: "mehr", notePrefix: "Anmeldung" },
-  it: { allDay: "tutto il giorno", title: "Programma", all: "Tutti", in: "In campeggio", out: "Nei dintorni", daily: "ogni giorno", time: "Ora", where: "Dove", location: "Luogo", age: "Età", price: "Prezzo", signup: "Iscrizione tramite messaggi", empty: "Nessun programma in questo giorno.", emptyFilter: "Nessun evento per questo filtro.", prevWeek: "Settimana precedente", nextWeek: "Settimana successiva", back: "Indietro", more: "altro", notePrefix: "Iscrizione" },
+  sl: { upcoming: "Prihajajoči dogodki", allDay: "ves dan", title: "Program", all: "Vse", in: "V kampu", out: "V okolici", daily: "vsak dan", time: "Ura", where: "Kje", location: "Lokacija", age: "Starost", price: "Cena", signup: "Prijava prek sporočil", empty: "Ta dan ni programa.", emptyFilter: "Ni dogodkov za ta filter.", prevWeek: "Prejšnji teden", nextWeek: "Naslednji teden", back: "Nazaj", more: "več", notePrefix: "Prijava" },
+  en: { upcoming: "Upcoming events", allDay: "all day", title: "Programme", all: "All", in: "In camp", out: "Nearby", daily: "daily", time: "Time", where: "Where", location: "Location", age: "Age", price: "Price", signup: "Sign up via messages", empty: "No programme on this day.", emptyFilter: "No events for this filter.", prevWeek: "Previous week", nextWeek: "Next week", back: "Back", more: "more", notePrefix: "Sign-up" },
+  de: { upcoming: "Kommende Veranstaltungen", allDay: "ganztägig", title: "Programm", all: "Alle", in: "Im Camp", out: "In der Umgebung", daily: "täglich", time: "Uhrzeit", where: "Wo", location: "Ort", age: "Alter", price: "Preis", signup: "Anmeldung per Nachricht", empty: "An diesem Tag kein Programm.", emptyFilter: "Keine Veranstaltungen für diesen Filter.", prevWeek: "Vorherige Woche", nextWeek: "Nächste Woche", back: "Zurück", more: "mehr", notePrefix: "Anmeldung" },
+  it: { upcoming: "Prossimi eventi", allDay: "tutto il giorno", title: "Programma", all: "Tutti", in: "In campeggio", out: "Nei dintorni", daily: "ogni giorno", time: "Ora", where: "Dove", location: "Luogo", age: "Età", price: "Prezzo", signup: "Iscrizione tramite messaggi", empty: "Nessun programma in questo giorno.", emptyFilter: "Nessun evento per questo filtro.", prevWeek: "Settimana precedente", nextWeek: "Settimana successiva", back: "Indietro", more: "altro", notePrefix: "Iscrizione" },
 });
 /** Dedicated Domov entry for the house programme (never a content category). */
 export const PROGRAM_ROUTE_ID = "__house-program";
@@ -370,6 +396,11 @@ export function weekRangeLabel(anyDayInWeek: string, lang: string): string {
     return `${dayNum(start, lang)}–${dayNum(end, lang)} ${monthName(end, lang)}`;
   }
   return `${dayNum(start, lang)} ${monthName(start, lang)} – ${dayNum(end, lang)} ${monthName(end, lang)}`;
+}
+/** Compact card date: "sob., 19. dec." / "Sat 19 Dec". */
+export function formatShortDate(key: string, lang: string): string {
+  const l = programLang(lang);
+  return new Intl.DateTimeFormat(LOCALE[l], { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(toUtc(key));
 }
 export function formatOccurrenceDate(key: string, lang: string): string {
   const l = programLang(lang);

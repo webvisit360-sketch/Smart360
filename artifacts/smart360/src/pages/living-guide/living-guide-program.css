@@ -55,6 +55,8 @@
 .lgp-mid > .lgp-rep:first-of-type:nth-child(3) { margin-left: 0; }
 
 .lgp-empty { background: var(--lgp-card); border: 1px dashed var(--lgp-line); border-radius: 16px; padding: 22px 16px; text-align: center; color: var(--lgp-muted); font-size: 13px; font-weight: 600; }
+.lgp-upcoming { margin-top: 22px; }
+.lg2-app .lgp-root .lgp-h2 { color: var(--lgp-txt); font-weight: 800; font-size: 16px; margin: 0 0 10px; }
 .lgp-empty svg { width: 22px; height: 22px; color: var(--lgp-amber); margin-bottom: 6px; }
 
 .lgp-hero { height: 170px; border-radius: 20px; background: var(--lgp-card2); position: relative; overflow: hidden; margin-bottom: 14px; }

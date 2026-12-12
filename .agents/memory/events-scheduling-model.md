@@ -31,3 +31,9 @@ All-day schedules (both times empty) were added in Dec 2026 when the owner asked
 **Why:** Description periods have no hours; inventing times would violate the no-invented-durations rule.
 
 **How to apply:** Keep the server validator, guest normalizer and admin editor in lockstep; the date reader never guesses a missing year, time or end.
+
+Dec 12 2026: the owner ruled that an event's description (website text) is authoritative for dates and times over importer-stored values, and approved an »Upcoming events« list below the selected day as a deviation from the binding program design.
+
+**Why:** a guest saw one event per day and assumed only one existed; two imported events had dates contradicting their descriptions.
+
+**How to apply:** date corrections go through the operator preview/confirm agent with a stale-value guard, never direct prod edits; the reader refuses multi-term, multi-time or end-only texts rather than guess.

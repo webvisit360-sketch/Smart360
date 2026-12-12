@@ -10,6 +10,7 @@ import {
   buildWeek,
   dayShort2,
   dayShort3,
+  formatShortDate,
   formatTimeRange,
   mondayOf,
   nextOccurrence,
@@ -22,6 +23,7 @@ import {
   programUiState,
   recurrenceHint,
   restrictiveAgeHint,
+  upcomingOccurrences,
   weekRangeLabel,
   type ProgramEvent,
   type ProgramFilter,
@@ -67,6 +69,31 @@ export function ProgramView({ category, tenant, lang, onOpenItem, onBack, title 
   const setFilter = (next: ProgramFilter) => { programUiState.filter = next; setFilterState(next); };
   const week = useMemo(() => buildWeek(rows, selected, filter), [rows, selected, filter]);
   const list = useMemo(() => occurrencesOn(rows, selected, filter), [rows, selected, filter]);
+  // Upcoming never reaches into the past: from the selected day or today, whichever is later.
+  const upcoming = useMemo(() => upcomingOccurrences(rows, selected < today ? addDays(today, -1) : selected, filter), [rows, selected, today, filter]);
+  const renderCard = ({ item, event, date, categoryId }: { item: any; event: ProgramEvent; date: string; categoryId: string }, withDate: boolean) => {
+    const media = normalizeGuestMedia(item.media)[0];
+    const src = media ? mediaImgSrc(media, CARD_IMAGE_WIDTH) : null;
+    const tint = fixtureTint(item);
+    const hint = recurrenceHint(event, lang);
+    return (
+      <button type="button" className="lgp-ev" key={`${withDate ? "u" : "d"}-${item.id}-${date}`} onClick={() => {
+        programUiState.selectedDate = date;
+        onOpenItem(item.id, categoryId);
+      }} data-testid={`program-${withDate ? "upcoming" : "card"}-${item.id}`}>
+        <div className={`lgp-th${tint ? ` lgp-t${tint}` : ""}`}>
+          {src && <img src={src} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
+        </div>
+        <div className="lgp-mid">
+          <div className="lgp-time">{withDate ? `${formatShortDate(date, lang)} · ${formatTimeRange(event, lang)}` : formatTimeRange(event, lang)}</div>
+          <div className="lgp-name">{item.title}</div>
+          <Badge event={event} lang={lang} />
+          {hint && <span className="lgp-rep">&#8635; {hint}</span>}
+          {restrictiveAgeHint(event.ageText) && <span className="lgp-rep">{event.ageText}</span>}
+        </div>
+      </button>
+    );
+  };
   const shiftWeek = (delta: number) => {
     const monday = addDays(mondayOf(selected), delta * 7);
     // Landing on the current week selects today, otherwise the week's Monday.
@@ -121,29 +148,14 @@ export function ProgramView({ category, tenant, lang, onOpenItem, onBack, title 
             <p>{programLabel(lang, filter === "all" ? "empty" : "emptyFilter")}</p>
           </div>
         ) : (
-          list.map(({ item, event, date, categoryId }) => {
-            const media = normalizeGuestMedia(item.media)[0];
-            const src = media ? mediaImgSrc(media, CARD_IMAGE_WIDTH) : null;
-            const tint = fixtureTint(item);
-            const hint = recurrenceHint(event, lang);
-            return (
-              <button type="button" className="lgp-ev" key={`${item.id}-${date}`} onClick={() => {
-                programUiState.selectedDate = date;
-                onOpenItem(item.id, categoryId);
-              }} data-testid={`program-card-${item.id}`}>
-                <div className={`lgp-th${tint ? ` lgp-t${tint}` : ""}`}>
-                  {src && <img src={src} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
-                </div>
-                <div className="lgp-mid">
-                  <div className="lgp-time">{formatTimeRange(event, lang)}</div>
-                  <div className="lgp-name">{item.title}</div>
-                  <Badge event={event} lang={lang} />
-                  {hint && <span className="lgp-rep">&#8635; {hint}</span>}
-                  {restrictiveAgeHint(event.ageText) && <span className="lgp-rep">{event.ageText}</span>}
-                </div>
-              </button>
-            );
-          })
+          list.map((row) => renderCard(row, false))
+        )}
+
+        {upcoming.length > 0 && (
+          <section className="lgp-upcoming" data-testid="program-upcoming">
+            <h2 className="lgp-h2">{programLabel(lang, "upcoming")}</h2>
+            {upcoming.map((row) => renderCard(row, true))}
+          </section>
         )}
       </div>
     </div>

@@ -269,8 +269,8 @@ const GENERAL: Entry[] = [
   ["Več možnosti", "Pokaže dodatna orodja za oblikovanje."],
   ["Enkratni dogodek", "Dogodek na en datum (z urami ali ves dan)."],
   ["Tedenski", "Dogodek se ponavlja na izbrane dneve v tednu v obdobju."],
-  ["Poišči datume", "Agent prebere opise dogodkov brez datuma in predlaga datume. Nič se ne shrani brez potrditve."],
-  ["Shrani izbrane datume", "Shrani datume izbranih dogodkov. Gostje jih vidijo po objavi."],
+  ["Poišči datume", "Agent prebere opise dogodkov: dogodkom brez datuma predlaga datum, pri dogodkih, katerih datum ali ura se ne ujema z opisom, pa predlaga popravek po opisu. Nič se ne shrani brez potrditve."],
+  ["Shrani izbrane datume", "Shrani datume in popravke izbranih dogodkov. Gostje jih vidijo po objavi."],
 
   // Naročila, sporočila, obvestila
   ["Označi kot prevzeto", "Označi naročilo kot prevzeto."],
@@ -350,7 +350,7 @@ const CONTEXTUAL: Record<string, Entry[]> = {
 const PREFIX_RULES: Entry[] = [
   ["Potrdi za", "Potrdi vse izbrane predloge."],
   ["Sprosti", "Trajno izbriše prikazane neuporabljene datoteke in sprosti prostor."],
-  ["Shrani izbrane datume", "Shrani datume izbranih dogodkov. Gostje jih vidijo po objavi."],
+  ["Shrani izbrane datume", "Shrani datume in popravke izbranih dogodkov. Gostje jih vidijo po objavi."],
   ["Potrdi vse", "Potrdi vse izbrane predloge naenkrat."],
   ["Odjavi povsod", "Odjavi vse prijave na vseh napravah, tudi to."],
   ["Nedavno izbrisano", "Pokaže koš z izbrisanimi sekcijami, kategorijami in vnosi."],

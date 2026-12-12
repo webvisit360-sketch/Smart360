@@ -273,3 +273,22 @@ test("all-day schedules (empty times) are shown as all day, only with bounds for
   assert.equal(formatTimeRange(period!, "en"), "all day");
   assert.equal(normalizeEventSchedule({ type: "weekly", days: ["mon"], timeFrom: "", timeTo: "" }), null);
 });
+
+test("upcoming list: each event once at its next date after the selected day, filtered and sorted", async () => {
+  const { upcomingOccurrences, programEventOf } = await import("../pages/living-guide/living-guide-program-model");
+  const row = (id: string, item: any) => ({ item: { id, title: id, ...item }, event: programEventOf(item)!, categoryId: "c" });
+  const rows = [
+    row("today", { eventStart: "2026-12-12T17:00:00" }),
+    row("later", { eventStart: "2026-12-24T00:00:00" }),
+    row("sooner", { eventStart: "2026-12-19T14:00:00" }),
+    row("past", { eventStart: "2026-12-01T10:00:00" }),
+    row("far", { eventStart: "2027-06-01T10:00:00" }),
+    row("season", { eventSchedule: { type: "weekly", days: ["mon","tue","wed","thu","fri","sat","sun"], validFrom: "2026-12-17", validTo: "2026-12-19", timeFrom: "", timeTo: "" } }),
+    row("camp", { eventSchedule: { type: "once", date: "2026-12-20", timeFrom: "10:00", timeTo: "11:00", inCamp: true } }),
+  ];
+  const all = upcomingOccurrences(rows, "2026-12-12");
+  assert.deepEqual(all.map((r) => `${r.item.id}@${r.date}`), ["season@2026-12-17", "sooner@2026-12-19", "camp@2026-12-20", "later@2026-12-24"]);
+  assert.deepEqual(upcomingOccurrences(rows, "2026-12-12", "in").map((r) => r.item.id), ["camp"]);
+  // A running season that is on the selected day is not repeated below it.
+  assert.ok(!upcomingOccurrences(rows, "2026-12-18").some((r) => r.item.id === "season"));
+});

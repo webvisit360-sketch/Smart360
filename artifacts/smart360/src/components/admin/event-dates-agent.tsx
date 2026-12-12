@@ -8,6 +8,8 @@ type Proposal = {
   itemId: string;
   title: string;
   excerpt: string;
+  kind: "missing" | "correction";
+  current: string | null;
   label: string | null;
   evidence: string | null;
   reason: string | null;
@@ -15,8 +17,10 @@ type Proposal = {
 
 /**
  * »Datumi iz opisov« (operator only, owner Dec 2026): events without a date
- * do not appear in the guest Programme. The agent reads each undated event's
- * description, shows the date it found and saves only after confirmation.
+ * do not appear in the guest Programme, and the description is authoritative
+ * for dates and times. The agent proposes dates for undated events and
+ * corrections where a stored date disagrees with the description; it saves
+ * only the confirmed rows.
  */
 export function EventDatesAgent({ tenantId }: { tenantId: string }) {
   const queryClient = useQueryClient();
@@ -67,13 +71,13 @@ export function EventDatesAgent({ tenantId }: { tenantId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-[14px]">
           <b>Datumi iz opisov</b>
-          <span className="text-[#66716A]"> — dogodki brez datuma se v Programu ne prikažejo. Agent prebere njihove opise in predlaga datume.</span>
+          <span className="text-[#66716A]"> — agent prebere opise dogodkov: dogodkom brez datuma predlaga datum, napačne datume ali ure pa popravi po opisu.</span>
         </div>
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void scan()} data-testid="button-event-dates-scan">
           {busy && !proposals && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Poišči datume
         </Button>
       </div>
-      {proposals && proposals.length === 0 && <p className="mt-3 text-[14px] text-[#66716A]">Vsi dogodki imajo datum.</p>}
+      {proposals && proposals.length === 0 && <p className="mt-3 text-[14px] text-[#66716A]">Vsi dogodki imajo datum, ki se ujema z opisom.</p>}
       {proposals && proposals.length > 0 && (
         <div className="mt-3 space-y-2">
           {proposals.map((row) => (
@@ -91,8 +95,9 @@ export function EventDatesAgent({ tenantId }: { tenantId: string }) {
               />
               <span className="min-w-0">
                 <span className="block font-semibold">{row.title || "Brez naslova"}</span>
+                {row.kind === "correction" && <span className="block text-[#66716A]" data-testid="event-dates-current">Zdaj: {row.current} — opis navaja drugače</span>}
                 {row.label
-                  ? <span className="block">→ {row.label} <span className="text-[#66716A]">(iz opisa: »{row.evidence}«)</span></span>
+                  ? <span className="block">→ {row.kind === "correction" ? "Popravi na " : ""}{row.label} <span className="text-[#66716A]">(iz opisa: »{row.evidence}«)</span></span>
                   : <span className="block text-[#66716A]">{row.reason}</span>}
               </span>
             </label>

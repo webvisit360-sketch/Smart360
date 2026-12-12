@@ -451,5 +451,6 @@
   "{v0} s ago": "il y a {v0} s",
   "{v0}%": "{v0}%",
   "{v0}% chance of rain this afternoon": "{v0}% de risque de pluie cet après-midi",
-  "all day": "toute la journée"
+  "all day": "toute la journée",
+  "Upcoming events": "Événements à venir"
 }
