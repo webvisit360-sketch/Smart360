@@ -2314,8 +2314,8 @@ export const getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItem
 
 export const getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 
-export const getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeFromRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
-export const getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeToRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
+export const getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeFromRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
+export const getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeToRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
 export const getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneValidFromRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneValidToRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneLocationTextMax = 500;
@@ -2484,8 +2484,8 @@ export const GetPublicTenantResponse = zod.object({
   "type": zod.enum(['once', 'weekly']),
   "date": zod.string().regex(getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneDateRegExp).optional().describe('Required for once; forbidden for weekly'),
   "days": zod.array(zod.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])).min(1).optional().describe('Required for weekly; forbidden for once'),
-  "timeFrom": zod.string().regex(getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeFromRegExp),
-  "timeTo": zod.string().regex(getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeToRegExp).describe('Strictly later than timeFrom on the same day'),
+  "timeFrom": zod.string().regex(getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeFromRegExp).describe('Empty together with timeTo = all day (once'),
+  "timeTo": zod.string().regex(getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeToRegExp).describe('Strictly later than timeFrom on the same day; empty for all day'),
   "validFrom": zod.string().regex(getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneValidFromRegExp).optional(),
   "validTo": zod.string().regex(getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneValidToRegExp).optional().describe('Must be on or after validFrom'),
   "locationText": zod.string().max(getPublicTenantResponseTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneLocationTextMax).optional(),
@@ -4510,8 +4510,8 @@ export const getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemGpx
 
 export const getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 
-export const getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeFromRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
-export const getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeToRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
+export const getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeFromRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
+export const getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeToRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
 export const getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneValidFromRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneValidToRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneLocationTextMax = 500;
@@ -4680,8 +4680,8 @@ export const GetTenantResponse = zod.object({
   "type": zod.enum(['once', 'weekly']),
   "date": zod.string().regex(getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneDateRegExp).optional().describe('Required for once; forbidden for weekly'),
   "days": zod.array(zod.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])).min(1).optional().describe('Required for weekly; forbidden for once'),
-  "timeFrom": zod.string().regex(getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeFromRegExp),
-  "timeTo": zod.string().regex(getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeToRegExp).describe('Strictly later than timeFrom on the same day'),
+  "timeFrom": zod.string().regex(getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeFromRegExp).describe('Empty together with timeTo = all day (once'),
+  "timeTo": zod.string().regex(getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneTimeToRegExp).describe('Strictly later than timeFrom on the same day; empty for all day'),
   "validFrom": zod.string().regex(getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneValidFromRegExp).optional(),
   "validTo": zod.string().regex(getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneValidToRegExp).optional().describe('Must be on or after validFrom'),
   "locationText": zod.string().max(getTenantResponseOneTwoSectionsItemTwoCategoriesItemTwoItemsItemEventScheduleOneLocationTextMax).optional(),
@@ -5805,8 +5805,8 @@ export const CreateItemParams = zod.object({
 
 export const createItemBodyEventScheduleDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 
-export const createItemBodyEventScheduleTimeFromRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
-export const createItemBodyEventScheduleTimeToRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
+export const createItemBodyEventScheduleTimeFromRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
+export const createItemBodyEventScheduleTimeToRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
 export const createItemBodyEventScheduleValidFromRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const createItemBodyEventScheduleValidToRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const createItemBodyEventScheduleLocationTextMax = 500;
@@ -5826,8 +5826,8 @@ export const CreateItemBody = zod.object({
   "type": zod.enum(['once', 'weekly']),
   "date": zod.string().regex(createItemBodyEventScheduleDateRegExp).optional().describe('Required for once; forbidden for weekly'),
   "days": zod.array(zod.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])).min(1).optional().describe('Required for weekly; forbidden for once'),
-  "timeFrom": zod.string().regex(createItemBodyEventScheduleTimeFromRegExp),
-  "timeTo": zod.string().regex(createItemBodyEventScheduleTimeToRegExp).describe('Strictly later than timeFrom on the same day'),
+  "timeFrom": zod.string().regex(createItemBodyEventScheduleTimeFromRegExp).describe('Empty together with timeTo = all day (once'),
+  "timeTo": zod.string().regex(createItemBodyEventScheduleTimeToRegExp).describe('Strictly later than timeFrom on the same day; empty for all day'),
   "validFrom": zod.string().regex(createItemBodyEventScheduleValidFromRegExp).optional(),
   "validTo": zod.string().regex(createItemBodyEventScheduleValidToRegExp).optional().describe('Must be on or after validFrom'),
   "locationText": zod.string().max(createItemBodyEventScheduleLocationTextMax).optional(),
@@ -5873,8 +5873,8 @@ export const createItemResponseGpxRouteOneProfileMax = 300;
 
 export const createItemResponseEventScheduleOneDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 
-export const createItemResponseEventScheduleOneTimeFromRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
-export const createItemResponseEventScheduleOneTimeToRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
+export const createItemResponseEventScheduleOneTimeFromRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
+export const createItemResponseEventScheduleOneTimeToRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
 export const createItemResponseEventScheduleOneValidFromRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const createItemResponseEventScheduleOneValidToRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const createItemResponseEventScheduleOneLocationTextMax = 500;
@@ -5923,8 +5923,8 @@ export const CreateItemResponse = zod.object({
   "type": zod.enum(['once', 'weekly']),
   "date": zod.string().regex(createItemResponseEventScheduleOneDateRegExp).optional().describe('Required for once; forbidden for weekly'),
   "days": zod.array(zod.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])).min(1).optional().describe('Required for weekly; forbidden for once'),
-  "timeFrom": zod.string().regex(createItemResponseEventScheduleOneTimeFromRegExp),
-  "timeTo": zod.string().regex(createItemResponseEventScheduleOneTimeToRegExp).describe('Strictly later than timeFrom on the same day'),
+  "timeFrom": zod.string().regex(createItemResponseEventScheduleOneTimeFromRegExp).describe('Empty together with timeTo = all day (once'),
+  "timeTo": zod.string().regex(createItemResponseEventScheduleOneTimeToRegExp).describe('Strictly later than timeFrom on the same day; empty for all day'),
   "validFrom": zod.string().regex(createItemResponseEventScheduleOneValidFromRegExp).optional(),
   "validTo": zod.string().regex(createItemResponseEventScheduleOneValidToRegExp).optional().describe('Must be on or after validFrom'),
   "locationText": zod.string().max(createItemResponseEventScheduleOneLocationTextMax).optional(),
@@ -6084,8 +6084,8 @@ export const createAdminPlaceResponseGpxRouteOneProfileMax = 300;
 
 export const createAdminPlaceResponseEventScheduleOneDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 
-export const createAdminPlaceResponseEventScheduleOneTimeFromRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
-export const createAdminPlaceResponseEventScheduleOneTimeToRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
+export const createAdminPlaceResponseEventScheduleOneTimeFromRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
+export const createAdminPlaceResponseEventScheduleOneTimeToRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
 export const createAdminPlaceResponseEventScheduleOneValidFromRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const createAdminPlaceResponseEventScheduleOneValidToRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const createAdminPlaceResponseEventScheduleOneLocationTextMax = 500;
@@ -6134,8 +6134,8 @@ export const CreateAdminPlaceResponse = zod.object({
   "type": zod.enum(['once', 'weekly']),
   "date": zod.string().regex(createAdminPlaceResponseEventScheduleOneDateRegExp).optional().describe('Required for once; forbidden for weekly'),
   "days": zod.array(zod.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])).min(1).optional().describe('Required for weekly; forbidden for once'),
-  "timeFrom": zod.string().regex(createAdminPlaceResponseEventScheduleOneTimeFromRegExp),
-  "timeTo": zod.string().regex(createAdminPlaceResponseEventScheduleOneTimeToRegExp).describe('Strictly later than timeFrom on the same day'),
+  "timeFrom": zod.string().regex(createAdminPlaceResponseEventScheduleOneTimeFromRegExp).describe('Empty together with timeTo = all day (once'),
+  "timeTo": zod.string().regex(createAdminPlaceResponseEventScheduleOneTimeToRegExp).describe('Strictly later than timeFrom on the same day; empty for all day'),
   "validFrom": zod.string().regex(createAdminPlaceResponseEventScheduleOneValidFromRegExp).optional(),
   "validTo": zod.string().regex(createAdminPlaceResponseEventScheduleOneValidToRegExp).optional().describe('Must be on or after validFrom'),
   "locationText": zod.string().max(createAdminPlaceResponseEventScheduleOneLocationTextMax).optional(),
@@ -6203,8 +6203,8 @@ export const UpdateItemParams = zod.object({
 
 export const updateItemBodyEventScheduleOneDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 
-export const updateItemBodyEventScheduleOneTimeFromRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
-export const updateItemBodyEventScheduleOneTimeToRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
+export const updateItemBodyEventScheduleOneTimeFromRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
+export const updateItemBodyEventScheduleOneTimeToRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
 export const updateItemBodyEventScheduleOneValidFromRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const updateItemBodyEventScheduleOneValidToRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const updateItemBodyEventScheduleOneLocationTextMax = 500;
@@ -6225,8 +6225,8 @@ export const UpdateItemBody = zod.object({
   "type": zod.enum(['once', 'weekly']),
   "date": zod.string().regex(updateItemBodyEventScheduleOneDateRegExp).optional().describe('Required for once; forbidden for weekly'),
   "days": zod.array(zod.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])).min(1).optional().describe('Required for weekly; forbidden for once'),
-  "timeFrom": zod.string().regex(updateItemBodyEventScheduleOneTimeFromRegExp),
-  "timeTo": zod.string().regex(updateItemBodyEventScheduleOneTimeToRegExp).describe('Strictly later than timeFrom on the same day'),
+  "timeFrom": zod.string().regex(updateItemBodyEventScheduleOneTimeFromRegExp).describe('Empty together with timeTo = all day (once'),
+  "timeTo": zod.string().regex(updateItemBodyEventScheduleOneTimeToRegExp).describe('Strictly later than timeFrom on the same day; empty for all day'),
   "validFrom": zod.string().regex(updateItemBodyEventScheduleOneValidFromRegExp).optional(),
   "validTo": zod.string().regex(updateItemBodyEventScheduleOneValidToRegExp).optional().describe('Must be on or after validFrom'),
   "locationText": zod.string().max(updateItemBodyEventScheduleOneLocationTextMax).optional(),
@@ -6273,8 +6273,8 @@ export const updateItemResponseGpxRouteOneProfileMax = 300;
 
 export const updateItemResponseEventScheduleOneDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 
-export const updateItemResponseEventScheduleOneTimeFromRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
-export const updateItemResponseEventScheduleOneTimeToRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
+export const updateItemResponseEventScheduleOneTimeFromRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
+export const updateItemResponseEventScheduleOneTimeToRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
 export const updateItemResponseEventScheduleOneValidFromRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const updateItemResponseEventScheduleOneValidToRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const updateItemResponseEventScheduleOneLocationTextMax = 500;
@@ -6323,8 +6323,8 @@ export const UpdateItemResponse = zod.object({
   "type": zod.enum(['once', 'weekly']),
   "date": zod.string().regex(updateItemResponseEventScheduleOneDateRegExp).optional().describe('Required for once; forbidden for weekly'),
   "days": zod.array(zod.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])).min(1).optional().describe('Required for weekly; forbidden for once'),
-  "timeFrom": zod.string().regex(updateItemResponseEventScheduleOneTimeFromRegExp),
-  "timeTo": zod.string().regex(updateItemResponseEventScheduleOneTimeToRegExp).describe('Strictly later than timeFrom on the same day'),
+  "timeFrom": zod.string().regex(updateItemResponseEventScheduleOneTimeFromRegExp).describe('Empty together with timeTo = all day (once'),
+  "timeTo": zod.string().regex(updateItemResponseEventScheduleOneTimeToRegExp).describe('Strictly later than timeFrom on the same day; empty for all day'),
   "validFrom": zod.string().regex(updateItemResponseEventScheduleOneValidFromRegExp).optional(),
   "validTo": zod.string().regex(updateItemResponseEventScheduleOneValidToRegExp).optional().describe('Must be on or after validFrom'),
   "locationText": zod.string().max(updateItemResponseEventScheduleOneLocationTextMax).optional(),
@@ -6652,8 +6652,8 @@ export const duplicateItemResponseGpxRouteOneProfileMax = 300;
 
 export const duplicateItemResponseEventScheduleOneDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 
-export const duplicateItemResponseEventScheduleOneTimeFromRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
-export const duplicateItemResponseEventScheduleOneTimeToRegExp = new RegExp('^([01]\\d|2[0-3]):[0-5]\\d$');
+export const duplicateItemResponseEventScheduleOneTimeFromRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
+export const duplicateItemResponseEventScheduleOneTimeToRegExp = new RegExp('^(([01]\\d|2[0-3]):[0-5]\\d)?$');
 export const duplicateItemResponseEventScheduleOneValidFromRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const duplicateItemResponseEventScheduleOneValidToRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const duplicateItemResponseEventScheduleOneLocationTextMax = 500;
@@ -6702,8 +6702,8 @@ export const DuplicateItemResponse = zod.object({
   "type": zod.enum(['once', 'weekly']),
   "date": zod.string().regex(duplicateItemResponseEventScheduleOneDateRegExp).optional().describe('Required for once; forbidden for weekly'),
   "days": zod.array(zod.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])).min(1).optional().describe('Required for weekly; forbidden for once'),
-  "timeFrom": zod.string().regex(duplicateItemResponseEventScheduleOneTimeFromRegExp),
-  "timeTo": zod.string().regex(duplicateItemResponseEventScheduleOneTimeToRegExp).describe('Strictly later than timeFrom on the same day'),
+  "timeFrom": zod.string().regex(duplicateItemResponseEventScheduleOneTimeFromRegExp).describe('Empty together with timeTo = all day (once'),
+  "timeTo": zod.string().regex(duplicateItemResponseEventScheduleOneTimeToRegExp).describe('Strictly later than timeFrom on the same day; empty for all day'),
   "validFrom": zod.string().regex(duplicateItemResponseEventScheduleOneValidFromRegExp).optional(),
   "validTo": zod.string().regex(duplicateItemResponseEventScheduleOneValidToRegExp).optional().describe('Must be on or after validFrom'),
   "locationText": zod.string().max(duplicateItemResponseEventScheduleOneLocationTextMax).optional(),

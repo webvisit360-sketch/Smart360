@@ -206,6 +206,10 @@ export const ADMIN_ROUTE_REGISTRY: RouteSpec[] = [
   { method: "delete", path: "/admin/tenants/:id", binding: OWNER },
   { method: "post", path: "/admin/tenants/:id/duplicate", binding: OWNER },
   { method: "post", path: "/admin/tenants/:id/align-skeleton", binding: OPERATOR_ONLY },
+  // »Datumi iz opisov«: preview (no write) + confirm of event dates read from
+  // the events' own descriptions. Operator only (owner, Dec 2026).
+  { method: "post", path: "/admin/tenants/:id/events/dates-from-text", binding: OWNER },
+  { method: "post", path: "/admin/tenants/:id/events/dates-from-text/confirm", binding: OWNER },
   { method: "get", path: "/admin/tenants/:id/media-check", binding: OWNER },
   { method: "post", path: "/admin/creator/origin-preview", binding: OWNER },
   { method: "post", path: "/admin/tenants/:id/creator/origin", binding: OWNER },

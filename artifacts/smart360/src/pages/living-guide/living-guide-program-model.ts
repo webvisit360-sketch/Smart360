@@ -102,10 +102,15 @@ export function normalizeEventSchedule(raw: unknown): EventSchedule | null {
   if (!value || typeof value !== "object") return null;
   const s = value as Record<string, unknown>;
   if (s.type !== "once" && s.type !== "weekly") return null;
-  if (typeof s.timeFrom !== "string" || !TIME_RE.test(s.timeFrom)) return null;
-  if (typeof s.timeTo !== "string" || !TIME_RE.test(s.timeTo)) return null;
-  if (s.timeTo <= s.timeFrom) return null;
-  const out: EventSchedule = { type: s.type, timeFrom: s.timeFrom, timeTo: s.timeTo };
+  // All day: both times empty, for a one-off date or a bounded period.
+  const allDay = s.timeFrom === "" && s.timeTo === "" &&
+    (s.type === "once" || (isDateKey(s.validFrom) && isDateKey(s.validTo)));
+  if (!allDay) {
+    if (typeof s.timeFrom !== "string" || !TIME_RE.test(s.timeFrom)) return null;
+    if (typeof s.timeTo !== "string" || !TIME_RE.test(s.timeTo)) return null;
+    if (s.timeTo <= s.timeFrom) return null;
+  }
+  const out: EventSchedule = { type: s.type, timeFrom: s.timeFrom as string, timeTo: s.timeTo as string };
   if (s.type === "once") {
     if (!isDateKey(s.date)) return null;
     out.date = s.date;
@@ -294,10 +299,10 @@ const DAY3 = extendCatalog<string[]>({
   it: ["lun", "mar", "mer", "gio", "ven", "sab", "dom"],
 });
 export const PROGRAM_LABELS = extendCatalog<Record<string, string>>({
-  sl: { title: "Program", all: "Vse", in: "V kampu", out: "V okolici", daily: "vsak dan", time: "Ura", where: "Kje", location: "Lokacija", age: "Starost", price: "Cena", signup: "Prijava prek sporočil", empty: "Ta dan ni programa.", emptyFilter: "Ni dogodkov za ta filter.", prevWeek: "Prejšnji teden", nextWeek: "Naslednji teden", back: "Nazaj", more: "več", notePrefix: "Prijava" },
-  en: { title: "Programme", all: "All", in: "In camp", out: "Nearby", daily: "daily", time: "Time", where: "Where", location: "Location", age: "Age", price: "Price", signup: "Sign up via messages", empty: "No programme on this day.", emptyFilter: "No events for this filter.", prevWeek: "Previous week", nextWeek: "Next week", back: "Back", more: "more", notePrefix: "Sign-up" },
-  de: { title: "Programm", all: "Alle", in: "Im Camp", out: "In der Umgebung", daily: "täglich", time: "Uhrzeit", where: "Wo", location: "Ort", age: "Alter", price: "Preis", signup: "Anmeldung per Nachricht", empty: "An diesem Tag kein Programm.", emptyFilter: "Keine Veranstaltungen für diesen Filter.", prevWeek: "Vorherige Woche", nextWeek: "Nächste Woche", back: "Zurück", more: "mehr", notePrefix: "Anmeldung" },
-  it: { title: "Programma", all: "Tutti", in: "In campeggio", out: "Nei dintorni", daily: "ogni giorno", time: "Ora", where: "Dove", location: "Luogo", age: "Età", price: "Prezzo", signup: "Iscrizione tramite messaggi", empty: "Nessun programma in questo giorno.", emptyFilter: "Nessun evento per questo filtro.", prevWeek: "Settimana precedente", nextWeek: "Settimana successiva", back: "Indietro", more: "altro", notePrefix: "Iscrizione" },
+  sl: { allDay: "ves dan", title: "Program", all: "Vse", in: "V kampu", out: "V okolici", daily: "vsak dan", time: "Ura", where: "Kje", location: "Lokacija", age: "Starost", price: "Cena", signup: "Prijava prek sporočil", empty: "Ta dan ni programa.", emptyFilter: "Ni dogodkov za ta filter.", prevWeek: "Prejšnji teden", nextWeek: "Naslednji teden", back: "Nazaj", more: "več", notePrefix: "Prijava" },
+  en: { allDay: "all day", title: "Programme", all: "All", in: "In camp", out: "Nearby", daily: "daily", time: "Time", where: "Where", location: "Location", age: "Age", price: "Price", signup: "Sign up via messages", empty: "No programme on this day.", emptyFilter: "No events for this filter.", prevWeek: "Previous week", nextWeek: "Next week", back: "Back", more: "more", notePrefix: "Sign-up" },
+  de: { allDay: "ganztägig", title: "Programm", all: "Alle", in: "Im Camp", out: "In der Umgebung", daily: "täglich", time: "Uhrzeit", where: "Wo", location: "Ort", age: "Alter", price: "Preis", signup: "Anmeldung per Nachricht", empty: "An diesem Tag kein Programm.", emptyFilter: "Keine Veranstaltungen für diesen Filter.", prevWeek: "Vorherige Woche", nextWeek: "Nächste Woche", back: "Zurück", more: "mehr", notePrefix: "Anmeldung" },
+  it: { allDay: "tutto il giorno", title: "Programma", all: "Tutti", in: "In campeggio", out: "Nei dintorni", daily: "ogni giorno", time: "Ora", where: "Dove", location: "Luogo", age: "Età", price: "Prezzo", signup: "Iscrizione tramite messaggi", empty: "Nessun programma in questo giorno.", emptyFilter: "Nessun evento per questo filtro.", prevWeek: "Settimana precedente", nextWeek: "Settimana successiva", back: "Indietro", more: "altro", notePrefix: "Iscrizione" },
 });
 /** Dedicated Domov entry for the house programme (never a content category). */
 export const PROGRAM_ROUTE_ID = "__house-program";
@@ -344,6 +349,7 @@ export function formatClock(value: string, lang: string): string {
   return `${Number(h)}${programLang(lang) === "sl" ? "." : ":"}${m}`;
 }
 export function formatTimeRange(event: ProgramEvent, lang: string): string {
+  if (!event.timeFrom && !event.timeTo) return programLabel(lang, "allDay");
   const from = formatClock(event.timeFrom, lang);
   return event.timeTo ? `${from}–${formatClock(event.timeTo, lang)}` : from;
 }

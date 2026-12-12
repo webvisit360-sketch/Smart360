@@ -450,5 +450,6 @@
   "{distance} km remaining": "{distance} km preostalo",
   "{v0} s ago": "prije {v0} s",
   "{v0}%": "{v0}%",
-  "{v0}% chance of rain this afternoon": "{v0}% mogućnosti kiše danas poslijepodne"
+  "{v0}% chance of rain this afternoon": "{v0}% mogućnosti kiše danas poslijepodne",
+  "all day": "cijeli dan"
 }

@@ -26,3 +26,8 @@ The owner clarified that the program must never become a permanent empty navigat
 **Why:** The reference's short card hints convey restrictions, not every populated age field; an old event record alone does not mean a tenant still offers a program.
 
 **How to apply:** Preserve these boundaries when changing navigation or localization. Keep nonrestrictive age information in detail, and evaluate program availability from guest-visible published occurrences, not category existence.
+All-day schedules (both times empty) were added in Dec 2026 when the owner asked to date events from their descriptions, which usually state only a period. Allowed only for a one-off date or a weekly season with both bounds; a single empty time stays invalid.
+
+**Why:** Description periods have no hours; inventing times would violate the no-invented-durations rule.
+
+**How to apply:** Keep the server validator, guest normalizer and admin editor in lockstep; the date reader never guesses a missing year, time or end.

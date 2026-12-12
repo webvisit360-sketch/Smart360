@@ -3533,11 +3533,14 @@ export interface EventSchedule {
      * @minItems 1
      */
   days?: EventScheduleDaysItem[];
-  /** @pattern ^([01]\d|2[0-3]):[0-5]\d$ */
+  /**
+     * Empty together with timeTo = all day (once
+     * @pattern ^(([01]\d|2[0-3]):[0-5]\d)?$
+     */
   timeFrom: string;
   /**
-     * Strictly later than timeFrom on the same day
-     * @pattern ^([01]\d|2[0-3]):[0-5]\d$
+     * Strictly later than timeFrom on the same day; empty for all day
+     * @pattern ^(([01]\d|2[0-3]):[0-5]\d)?$
      */
   timeTo: string;
   /** @pattern ^\d{4}-\d{2}-\d{2}$ */

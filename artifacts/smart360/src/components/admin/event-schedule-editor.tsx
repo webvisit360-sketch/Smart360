@@ -92,11 +92,16 @@ function validDate(value: string): boolean {
 export function validateSchedule(draft: ScheduleDraft): string | null {
   if (draft.type === "once" && !validDate(draft.date)) return "Izberite veljaven datum dogodka.";
   if (draft.type === "weekly" && draft.days.length === 0) return "Izberite vsaj en dan v tednu.";
-  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(draft.timeFrom) ||
-      !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(draft.timeTo)) {
-    return "Vnesite začetek in konec dogodka (ure in minute).";
+  // Both times empty = all day: a one-off date or a season with both bounds.
+  const allDay = !draft.timeFrom && !draft.timeTo &&
+    (draft.type === "once" || (!!draft.validFrom && !!draft.validTo));
+  if (!allDay) {
+    if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(draft.timeFrom) ||
+        !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(draft.timeTo)) {
+      return "Vnesite začetek in konec dogodka (ure in minute) ali pustite obe uri prazni za ves dan (tedenski dogodek takrat potrebuje sezono od–do).";
+    }
+    if (draft.timeTo <= draft.timeFrom) return "Konec dogodka mora biti pozneje kot začetek istega dne.";
   }
-  if (draft.timeTo <= draft.timeFrom) return "Konec dogodka mora biti pozneje kot začetek istega dne.";
   if (draft.type === "weekly") {
     if (draft.validFrom && !validDate(draft.validFrom)) return "Začetek sezone mora biti veljaven datum.";
     if (draft.validTo && !validDate(draft.validTo)) return "Konec sezone mora biti veljaven datum.";

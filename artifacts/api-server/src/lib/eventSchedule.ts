@@ -28,7 +28,11 @@ export function validateEventSchedule(value: unknown): { success: true; data: Ev
       new Set(schedule.days).size !== schedule.days.length) return fail("tedenski dogodek zahteva vsaj en različen dan brez datuma.");
   }
   const validTime = (time: unknown): time is string => typeof time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
-  if (!validTime(schedule.timeFrom) || !validTime(schedule.timeTo) || schedule.timeTo <= schedule.timeFrom) {
+  // All day (both times empty, owner Dec 2026): a one-off date, or a period
+  // with both bounds (e.g. »Od 26. 11. do 1. 1.«). Never a single empty time.
+  const allDay = schedule.timeFrom === "" && schedule.timeTo === "" &&
+    (schedule.type === "once" || (typeof schedule.validFrom === "string" && typeof schedule.validTo === "string"));
+  if (!allDay && (!validTime(schedule.timeFrom) || !validTime(schedule.timeTo) || schedule.timeTo <= schedule.timeFrom)) {
     return fail("obvezni čas od–do mora biti HH:MM, konec pa isti dan pozneje od začetka.");
   }
   if (("validFrom" in schedule && !validDate(schedule.validFrom)) ||

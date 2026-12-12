@@ -23,6 +23,7 @@ import {
   signupNote,
   weekRangeLabel,
   dayShort2,
+  occursOn,
 } from "../pages/living-guide/living-guide-program-model";
 import { findDatedEventDestination, getLivingGuideAvailableFeatures } from "../pages/living-guide/living-guide-nav-resolver";
 import { selectHomeTodayEntries } from "../pages/living-guide/living-guide-home";
@@ -261,4 +262,14 @@ test("House programme: 7 exact labels, Domov tile, visibility toggle, Okolica ev
   assert.equal(isProgramCategory(ctx.category, ctx.section), true);
   assert.equal(programHomeLabel("xx"), "Hišni program");
   assert.equal(bottomNavScreen("detail", "home", ctx.category, ctx.section), "home");
+});
+
+test("all-day schedules (empty times) are shown as all day, only with bounds for periods", () => {
+  const period = programEventOf({ eventSchedule: { type: "weekly", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], validFrom: "2026-12-02", validTo: "2026-12-31", timeFrom: "", timeTo: "" } });
+  assert.ok(period);
+  assert.equal(occursOn(period!, "2026-12-12"), true);
+  assert.equal(occursOn(period!, "2027-01-01"), false);
+  assert.equal(formatTimeRange(period!, "sl"), "ves dan");
+  assert.equal(formatTimeRange(period!, "en"), "all day");
+  assert.equal(normalizeEventSchedule({ type: "weekly", days: ["mon"], timeFrom: "", timeTo: "" }), null);
 });

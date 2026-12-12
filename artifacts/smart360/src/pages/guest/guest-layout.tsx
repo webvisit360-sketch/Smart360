@@ -173,13 +173,18 @@ export default function GuestLayout({ children }: { children: ReactNode }) {
            za vse fixed prekrivke, da ostanejo znotraj stolpca). Vse, kar bi se
            sicer dodajalo na document.body, mora v #frame. */
         <div className="frame notranslate" id="frame" translate="no">
-          {isPreview && (
+          {isPreview && window.self === window.top && (
             <>
               <style>{`
                 .preview-back{position:fixed;top:calc(64px + env(safe-area-inset-top,0px));left:12px;z-index:9999;height:40px;display:inline-flex;align-items:center;gap:8px;padding:0 16px;border-radius:999px;background:#14201F;color:#fff;font:700 13px/1 Jost,system-ui,sans-serif;text-decoration:none;box-shadow:0 4px 0 #0A1211;}
                 .preview-back:active{transform:translateY(4px);box-shadow:0 0 0 #0A1211;}
               `}</style>
-              <a href="/admin" className="preview-back">← Administracija</a>
+              <a href="/admin" className="preview-back" onClick={(event) => {
+                // One step back to where the operator came from (e.g. the guide editor), not the dashboard.
+                let fromAdmin = false;
+                try { fromAdmin = new URL(document.referrer).origin === window.location.origin && new URL(document.referrer).pathname.startsWith("/admin"); } catch { /* no referrer */ }
+                if (fromAdmin && window.history.length > 1) { event.preventDefault(); window.history.back(); }
+              }}>← Administracija</a>
             </>
           )}
           {children}

@@ -6022,8 +6022,8 @@ components:
           uniqueItems: true
           description: Required for weekly; forbidden for once
           items: { type: string, enum: [mon, tue, wed, thu, fri, sat, sun] }
-        timeFrom: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
-        timeTo: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$', description: Strictly later than timeFrom on the same day }
+        timeFrom: { type: string, pattern: '^(([01]\d|2[0-3]):[0-5]\d)?$', description: Empty together with timeTo = all day (once, or weekly with validFrom and validTo) }
+        timeTo: { type: string, pattern: '^(([01]\d|2[0-3]):[0-5]\d)?$', description: Strictly later than timeFrom on the same day; empty for all day }
         validFrom: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$' }
         validTo: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$', description: Must be on or after validFrom }
         locationText: { type: string, maxLength: 500 }

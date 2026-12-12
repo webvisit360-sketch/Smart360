@@ -1,3 +1,4 @@
+import { EventDatesAgent } from "@/components/admin/event-dates-agent";
 import { AdminCoverMedia } from "@/components/admin/admin-cover-media";
 import { useGetPublicTenant, useGetTenant, useUpdateTenant, useRenewTenant, useListTenantRenewals, useListTenantChangelog, useListTenantOverview, useGetTenantNotificationConfiguration, usePreviewTenantPublication, getPreviewTenantPublicationQueryKey, getGetTenantQueryKey, getListTenantsQueryKey, getListTenantRenewalsQueryKey, getGetAdminOverviewQueryKey, getListTenantChangelogQueryKey, getListTenantOverviewQueryKey, getGetTenantNotificationConfigurationQueryKey } from "@workspace/api-client-react";
 import { useRoute, useLocation } from "wouter";
@@ -124,6 +125,13 @@ function publicationErrorMessage(error: unknown): string {
 }
 
 type ThemeKey = keyof typeof THEME_DEFAULTS;
+
+/** »Korak nazaj« (owner, Dec 2026): the operator form returns to the tab it was opened from. */
+const RETURN_TABS = new Set(["onboarding", "events"]);
+function returnTab(search: string): string | null {
+  const tab = new URLSearchParams(search).get("tab");
+  return tab && RETURN_TABS.has(tab) ? tab : null;
+}
 
 export default function AdminTenantEdit() {
   const [, params] = useRoute("/admin/tenants/:id");
@@ -309,7 +317,7 @@ export default function AdminTenantEdit() {
   const logoFileRef = useRef<HTMLInputElement>(null);
   const [uploadBusy, setUploadBusy] = useState<"hero" | "logo" | null>(null);
 
-  const [activeTab, setActiveTabRaw] = useState(() => adminPlaceTargetTab(window.location.search) ?? "pregled");
+  const [activeTab, setActiveTabRaw] = useState(() => adminPlaceTargetTab(window.location.search) ?? returnTab(window.location.search) ?? "pregled");
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
   // Unsaved-work guard for editors opened from the preview (inline pencil
@@ -1099,6 +1107,7 @@ export default function AdminTenantEdit() {
             </TabsContent>}
             <TabsContent value="events">
               <p className="mb-4 text-sm text-muted-foreground">Dogodki so prikazani v gostujočem Programu.</p>
+              {isOwner && <EventDatesAgent tenantId={tenant.id} />}
               <ContentEditor sections={tenant.sections as any[] ?? []} tenantId={tenant.id} operatorPlaceCreation={permissions.canManageContent} scope="events" />
             </TabsContent>
             <TabsContent value="ponudba">

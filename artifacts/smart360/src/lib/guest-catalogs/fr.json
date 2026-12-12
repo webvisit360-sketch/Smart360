@@ -450,5 +450,6 @@
   "{distance} km remaining": "{distance} km restants",
   "{v0} s ago": "il y a {v0} s",
   "{v0}%": "{v0}%",
-  "{v0}% chance of rain this afternoon": "{v0}% de risque de pluie cet après-midi"
+  "{v0}% chance of rain this afternoon": "{v0}% de risque de pluie cet après-midi",
+  "all day": "toute la journée"
 }

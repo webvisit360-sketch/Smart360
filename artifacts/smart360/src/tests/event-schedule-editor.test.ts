@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isEventScheduleItem, scheduleDraft, scheduleFromDraft, validateSchedule } from "../components/admin/event-schedule-editor";
 
-test("a new event cannot save without a date, start, and end", () => {
+test("a new event needs a date and either both times or none (all day)", () => {
   const draft = scheduleDraft();
   assert.match(validateSchedule(draft) ?? "", /datum/);
   draft.date = "2026-06-15";
-  assert.match(validateSchedule(draft) ?? "", /začetek in konec/);
+  // Both times empty = all day (owner, Dec 2026); a single time is still incomplete.
+  assert.equal(validateSchedule(draft), null);
   draft.timeFrom = "09:00";
+  assert.match(validateSchedule(draft) ?? "", /začetek in konec/);
   draft.timeTo = "10:00";
   assert.equal(validateSchedule(draft), null);
   assert.deepEqual(scheduleFromDraft(draft), {

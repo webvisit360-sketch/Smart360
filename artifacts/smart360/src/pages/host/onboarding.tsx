@@ -447,7 +447,8 @@ export default function HostOnboarding() {
     ? { authenticated: true, onboardingRequired: true, tenantId: operatorTenantId }
     : hostSession;
   const sessionLoading = operatorTenantId ? false : hostSessionLoading;
-  const operatorTenantPath = operatorTenantId ? `/admin/tenants/${operatorTenantId}` : null;
+  // Back returns one step: to the tenant's »Obrazec za gostitelja« tab, not its overview.
+  const operatorTenantPath = operatorTenantId ? `/admin/tenants/${operatorTenantId}?tab=onboarding` : null;
 
   const { data: onboardingData, isLoading, error, refetch } = useGetHostOnboarding({
     enabled: session?.authenticated && session?.onboardingRequired,
