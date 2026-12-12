@@ -449,6 +449,11 @@ export default function HostOnboarding() {
   const sessionLoading = operatorTenantId ? false : hostSessionLoading;
   // Back returns one step: to the tenant's »Obrazec za gostitelja« tab, not its overview.
   const operatorTenantPath = operatorTenantId ? `/admin/tenants/${operatorTenantId}?tab=onboarding` : null;
+  /** One real step back when the form was opened from the tab; otherwise replace, so Back never returns to the form. */
+  const returnToAdmin = (path: string) => {
+    if ((window.history.state as { adminReturn?: boolean } | null)?.adminReturn) window.history.back();
+    else setLocation(path, { replace: true });
+  };
 
   const { data: onboardingData, isLoading, error, refetch } = useGetHostOnboarding({
     enabled: session?.authenticated && session?.onboardingRequired,
@@ -1361,7 +1366,7 @@ export default function HostOnboarding() {
       // Operator leaves only after pending edits are saved to the package.
       try {
         await flush(true);
-        setLocation(operatorTenantPath);
+        returnToAdmin(operatorTenantPath);
       } catch (reason) {
         setSaveError(reason instanceof Error ? reason.message : "Shranjevanje ni uspelo.");
         setSaveState("error");
@@ -1445,7 +1450,7 @@ export default function HostOnboarding() {
         </div>
         <div className="mt-10">
           <button 
-            onClick={() => operatorTenantPath ? setLocation(operatorTenantPath) : window.location.href = "/admin"}
+            onClick={() => operatorTenantPath ? returnToAdmin(operatorTenantPath) : window.location.href = "/admin"}
             className="bg-[#F4F6F2] text-[#121A14] border border-[#E8EBE6] px-8 py-4 rounded-full font-bold text-lg"
           >
             Nadaljuj v administracijo

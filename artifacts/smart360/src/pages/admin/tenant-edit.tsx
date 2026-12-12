@@ -338,6 +338,16 @@ export default function AdminTenantEdit() {
     setActiveTabRaw(tab);
   };
   const setPreviewSelectionRef = useRef<((value: null) => void) | null>(null);
+  // Keep a return tab in the URL so the browser's Back from the form lands on it.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const current = url.searchParams.get("tab");
+    const wanted = RETURN_TABS.has(activeTab) ? activeTab : null;
+    if (current === wanted || (current && !RETURN_TABS.has(current))) return;
+    if (wanted) url.searchParams.set("tab", wanted);
+    else url.searchParams.delete("tab");
+    window.history.replaceState(window.history.state, "", url);
+  }, [activeTab]);
   useEffect(() => {
     if ((!permissions.canUseCreator && activeTab === "kreator") ||
         (!permissions.canReviewOnboarding && activeTab === "onboarding") ||

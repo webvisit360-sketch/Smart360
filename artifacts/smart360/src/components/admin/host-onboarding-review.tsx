@@ -287,7 +287,7 @@ function HostOnboardingReview({ tenantId }: { tenantId: string }) {
   const query = useGetOwnerOnboarding(tenantId, { enabled: !!tenantId });
   const openMutation = useOpenOnboarding(tenantId);
   // The operator opens the form directly: no host account, invite or email needed.
-  const openForm = () => openMutation.mutate(undefined, { onSuccess: () => navigate(`${(import.meta.env.BASE_URL ?? "/").replace(/\/$/, "")}/admin/tenants/${tenantId}/obrazec`) });
+  const openForm = () => openMutation.mutate(undefined, { onSuccess: () => navigate(`${(import.meta.env.BASE_URL ?? "/").replace(/\/$/, "")}/admin/tenants/${tenantId}/obrazec`, { state: { adminReturn: true } }) });
   const reopenMutation = useReopenOnboarding(tenantId);
   const rounds = useMemo(() => [...(query.data?.rounds || [])].sort((a, b) => b.round - a.round), [query.data]);
   const openEntry = (entry: HostDraft) => {
@@ -311,7 +311,7 @@ function HostOnboardingReview({ tenantId }: { tenantId: string }) {
     <CardHeader className="gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <CardTitle className="min-w-0 break-words">Vsebina gostitelja</CardTitle>
-        {rounds[0]?.status === "draft" && <div className="flex flex-wrap gap-2"><HostMaterialImport tenantId={tenantId} /><HostFormReset tenantId={tenantId} /><Button asChild data-testid="button-edit-host-form"><Link href={`/admin/tenants/${tenantId}/obrazec`}>Uredi obrazec</Link></Button></div>}
+        {rounds[0]?.status === "draft" && <div className="flex flex-wrap gap-2"><HostMaterialImport tenantId={tenantId} /><HostFormReset tenantId={tenantId} /><Button asChild data-testid="button-edit-host-form"><Link href={`/admin/tenants/${tenantId}/obrazec`} state={{ adminReturn: true }}>Uredi obrazec</Link></Button></div>}
         {rounds[0]?.status === "submitted" && <Button variant="outline" onClick={() => reopenMutation.mutate(crypto.randomUUID())} disabled={reopenMutation.isPending}>{reopenMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Ponovno odpri obrazec</Button>}
       </div>
       {rounds.length > 1 && (

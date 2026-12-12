@@ -37,7 +37,8 @@ test("scoped editor filters all section and move targets, hides cross-section tr
   assert.match(editor, /scope=\{scope\}[\s\S]*?onDone=\{\(\) => setAddSectionOpen\(false\)\}/);
   assert.match(editor, /const trimmedKey = scope \?\?/);
   assert.match(editor, /await createSection\(tenantId/);
-  assert.match(editor, /const canCreateSection = operatorPlaceCreation && \(!scope \|\| visibleSections\.length === 0\)/);
+  // Scoped tabs offer »Nova sekcija« only when they have neither sections nor event categories (events live in Okolica).
+  assert.match(editor, /const canCreateSection = operatorPlaceCreation && \(!scope \|\| \(visibleSections\.length === 0 && eventCategories\.length === 0\)\)/);
   assert.match(editor, /if \(scope && visibleSections\.length > 0\) setAddSectionOpen\(false\)/);
   assert.match(instructions, /nedokončane admin strani nikoli ne pošiljaj kot dosegljive navigacijske izbire/);
 });
