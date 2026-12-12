@@ -74,6 +74,8 @@ Večnajemniška (multi-tenant) PWA z informacijami za goste turističnih nastani
 
 - **Naročanje v Ponudbi (lastnik, dec 2026):** nove ponudbe s ceno, ki jih ustvari prenos obrazca (tudi iz uvoznega agenta), imajo naročanje vklopljeno kot »Najem opreme« / »Domači izdelki«; brez cene ostane izklopljeno, obstoječim vnosom se stikalo ne spremeni. V adminu ima vsaka kategorija Ponudbe gumb »Omogoči/Izklopi naročanje za vse« (`POST /admin/categories/:id/ordering`, gostitelj in operater), ki spremeni samo stikalo naročanja; gostje vidijo po Objavi.
 
+- **Dogodki v Living Guide (dec 2026):** dogodki živijo v kategoriji s ključem `events` (layout `events`) znotraj Okolice; stara sekcija `events` je pri Living Guide vodnikih v košu. Admin zavihek »Dogodki« zato prikaže tudi kategorije dogodkov iz drugih sekcij in v njih dovoli »Dodaj vnos« (strežnik izjemo dovoli samo kategorijam dogodkov; ostale kategorije Okolice še vedno zahtevajo iskanje krajev).
+
 - **Oddaja obrazca brez obveznih polj (lastnik, dec 2026):** nobeno polje ni obvezno za oddajo (osnovni podatki, ure prijave/odjave, kontaktne osebe, datum/ura dogodka se lahko dopolnijo pozneje); preverja se samo oblika izpolnjenih vrednosti.
 
 - Infrastrukturne napake ne smejo biti tihe: zavrnjeno shranjevanje mora ostati jasno označeno, lokalni vnos se ohrani, ponovni poskusi pa ne smejo prikazovati »shranjeno«, dokler spremembe niso potrjene. Osvežitev strani ni rešitev, če bi zavrgla neshranjen vnos.

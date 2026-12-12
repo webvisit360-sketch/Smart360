@@ -954,7 +954,10 @@ router.post("/admin/categories/:id/items", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Category not found" });
     return;
   }
-  if (category.sectionKey === "explore" || category.sectionKey === "services") {
+  // Living Guide keeps its »Dogodki« category inside Okolica; events are not
+  // places, so the admin »Dogodki« tab may add them directly.
+  const isEventCategory = category.category.key === "events" || category.category.layout === "events";
+  if ((category.sectionKey === "explore" || category.sectionKey === "services") && !isEventCategory) {
     res.status(409).json({ error: "Za kraje v OKOLICI uporabite iskanje krajev." });
     return;
   }

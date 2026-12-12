@@ -87,3 +87,4 @@
 - [Cover media modes](cover-media-modes.md) — server-owned cover URLs, empty-mode fallback, SQL edits bypass guest cache.
 - [Import agent learning](import-agent-learning.md) — lessons steer placement only; global; proposals staged, operator-confirmed; placements must follow accepted moves.
 - [Tour recording paused](tour-recording-paused.md) — owner paused recorder globally; re-enable only on his explicit word; web cannot record GPS while phone sleeps.
+- [Living Guide events location](living-guide-events-location.md) — LG events are an explore-section category keyed events; never find events by section key alone.

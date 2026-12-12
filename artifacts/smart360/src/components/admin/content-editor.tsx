@@ -2957,7 +2957,17 @@ export function ContentEditor({
     () => scope ? sections.filter(section => section.key === scope) : sections,
     [sections, scope],
   );
-  const canCreateSection = operatorPlaceCreation && (!scope || visibleSections.length === 0);
+  // Living Guide guides keep »Dogodki« as a category inside Okolica (the old
+  // events section is usually in the trash), so the Dogodki tab also lists
+  // event categories from other sections.
+  const eventCategories = React.useMemo(
+    () => scope === "events"
+      ? sections.filter(section => section.key !== "events")
+        .flatMap(section => (section.categories || []).filter(category => category.key === "events" || category.layout === "events"))
+      : [],
+    [sections, scope],
+  );
+  const canCreateSection = operatorPlaceCreation && (!scope || (visibleSections.length === 0 && eventCategories.length === 0));
   // If a section arrives while its create dialog is open, close/unmount that
   // stale form before it can submit a second section with the same stable key.
   useEffect(() => {
@@ -2975,6 +2985,12 @@ export function ContentEditor({
         <p role="alert" className="rounded-xl border p-4 text-sm">
           Obstaja več sekcij s ključem offer. V »Sekcije in vnosi« naj operater preveri podvojene sekcije. Tukaj ni mogoče ustvariti dodatne ponudbe.
         </p>
+      ) : visibleSections.length === 0 && eventCategories.length > 0 ? (
+        <div className="space-y-3" data-testid="events-categories">
+          {eventCategories.map((category) => (
+            <CategoryBlock key={category.id} category={category} tenantId={tenantId} sectionKey="events" sectionCategories={eventCategories} allCategories={eventCategories} operatorPlaceCreation={operatorPlaceCreation} />
+          ))}
+        </div>
       ) : visibleSections.length === 0 ? (
         <div className="text-center py-8 text-muted-foreground">
           {operatorPlaceCreation

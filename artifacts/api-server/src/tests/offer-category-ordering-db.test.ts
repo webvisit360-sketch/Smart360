@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import { once } from "node:events";
 import test from "node:test";
 import { and, eq, isNull } from "drizzle-orm";
-import { db, itemsTable } from "@workspace/db";
+import { categoriesTable, db, itemsTable, sectionsTable } from "@workspace/db";
 import app from "../app";
 import { ensureRowLevelSecurity } from "../lib/rls";
 import { currentHostOnboarding, submitHostOnboarding } from "../lib/hostOnboarding";
@@ -76,4 +76,24 @@ test("offer category ordering switch and orderable new priced offers", async (co
   assert.equal(rows.find((row) => row.title === `${fixture.marker} Masaža`)?.orderEnabled, true);
   assert.equal(rows.find((row) => row.title === `${fixture.marker} Gin`)?.orderEnabled, false);
   assert.equal(rows.find((row) => row.id === offer!.id)?.orderEnabled, false, "existing offers keep their switch");
+
+  // Living Guide »Dogodki« lives inside Okolica; the Dogodki tab may add events
+  // there directly, while ordinary Okolica categories still require place search.
+  const [event] = await db.select().from(itemsTable).where(eq(itemsTable.id, fixture.itemIds.event));
+  const [section] = await db.select({ key: sectionsTable.key }).from(categoriesTable)
+    .innerJoin(sectionsTable, eq(categoriesTable.sectionId, sectionsTable.id))
+    .where(eq(categoriesTable.id, event!.categoryId));
+  if (section!.key !== "explore") {
+    await db.update(categoriesTable).set({ sectionId: (await db.select({ id: sectionsTable.id }).from(sectionsTable)
+      .where(and(eq(sectionsTable.tenantId, fixture.tenantId), eq(sectionsTable.key, "explore"))))[0]!.id })
+      .where(eq(categoriesTable.id, event!.categoryId));
+  }
+  const addEvent = await fetch(`${api}/categories/${event!.categoryId}/items`, {
+    method: "POST", headers: host, body: JSON.stringify({ title: `${fixture.marker} Koncert` }),
+  });
+  assert.equal(addEvent.status, 201, await addEvent.clone().text());
+  const place = await fetch(`${api}/categories/${fixture.categoryIds["shops"]}/items`, {
+    method: "POST", headers: host, body: JSON.stringify({ title: `${fixture.marker} Trgovina` }),
+  });
+  assert.equal(place.status, 409);
 });
