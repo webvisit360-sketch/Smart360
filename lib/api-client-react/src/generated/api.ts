@@ -121,6 +121,10 @@ import type {
   ItemUpdate,
   ListTenantTranslationsParams,
   ListTranslationsParams,
+  MachineTranslationConfirmBody,
+  MachineTranslationConfirmReport,
+  MachineTranslationPreview,
+  MachineTranslationPreviewBody,
   MediaCheckResult,
   MediaEntry,
   MediaInput,
@@ -11712,6 +11716,150 @@ export const useImportTranslations = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getImportTranslationsMutationOptions(options));
+    }
+
+export const getPreviewMachineTranslationsUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/tenants/${id}/translations/machine/preview`
+}
+
+/**
+ * @summary Machine-translation proposals for one batch of missing rows of one language (no write)
+ */
+export const previewMachineTranslations = async (id: string,
+    machineTranslationPreviewBody: MachineTranslationPreviewBody, options?: Parameters<typeof customFetch>[1]): Promise<MachineTranslationPreview> => {
+
+  return customFetch<MachineTranslationPreview>(getPreviewMachineTranslationsUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(machineTranslationPreviewBody)
+  }
+);}
+
+
+
+
+
+export const getPreviewMachineTranslationsMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewMachineTranslations>>, TError,{id: string;data: BodyType<MachineTranslationPreviewBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewMachineTranslations>>, TError,{id: string;data: BodyType<MachineTranslationPreviewBody>}, TContext> => {
+
+const mutationKey = ['previewMachineTranslations'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewMachineTranslations>>, {id: string;data: BodyType<MachineTranslationPreviewBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  previewMachineTranslations(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewMachineTranslationsMutationResult = NonNullable<Awaited<ReturnType<typeof previewMachineTranslations>>>
+    export type PreviewMachineTranslationsMutationBody = BodyType<MachineTranslationPreviewBody>
+    export type PreviewMachineTranslationsMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Machine-translation proposals for one batch of missing rows of one language (no write)
+ */
+export const usePreviewMachineTranslations = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewMachineTranslations>>, TError,{id: string;data: BodyType<MachineTranslationPreviewBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof previewMachineTranslations>>,
+        TError,
+        {id: string;data: BodyType<MachineTranslationPreviewBody>},
+        TContext
+      > => {
+      return useMutation(getPreviewMachineTranslationsMutationOptions(options));
+    }
+
+export const getConfirmMachineTranslationsUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/tenants/${id}/translations/machine/confirm`
+}
+
+/**
+ * @summary Save reviewed proposals; only still-missing rows with an unchanged source are written
+ */
+export const confirmMachineTranslations = async (id: string,
+    machineTranslationConfirmBody: MachineTranslationConfirmBody, options?: Parameters<typeof customFetch>[1]): Promise<MachineTranslationConfirmReport> => {
+
+  return customFetch<MachineTranslationConfirmReport>(getConfirmMachineTranslationsUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(machineTranslationConfirmBody)
+  }
+);}
+
+
+
+
+
+export const getConfirmMachineTranslationsMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmMachineTranslations>>, TError,{id: string;data: BodyType<MachineTranslationConfirmBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmMachineTranslations>>, TError,{id: string;data: BodyType<MachineTranslationConfirmBody>}, TContext> => {
+
+const mutationKey = ['confirmMachineTranslations'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmMachineTranslations>>, {id: string;data: BodyType<MachineTranslationConfirmBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  confirmMachineTranslations(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmMachineTranslationsMutationResult = NonNullable<Awaited<ReturnType<typeof confirmMachineTranslations>>>
+    export type ConfirmMachineTranslationsMutationBody = BodyType<MachineTranslationConfirmBody>
+    export type ConfirmMachineTranslationsMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Save reviewed proposals; only still-missing rows with an unchanged source are written
+ */
+export const useConfirmMachineTranslations = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmMachineTranslations>>, TError,{id: string;data: BodyType<MachineTranslationConfirmBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof confirmMachineTranslations>>,
+        TError,
+        {id: string;data: BodyType<MachineTranslationConfirmBody>},
+        TContext
+      > => {
+      return useMutation(getConfirmMachineTranslationsMutationOptions(options));
     }
 
 export const getExportTranslationsUrl = (id: string,

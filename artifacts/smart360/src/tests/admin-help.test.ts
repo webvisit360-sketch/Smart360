@@ -39,4 +39,7 @@ test("translations tab explains every control", () => {
   const editor = readFileSync(new URL("../components/admin/translations-editor.tsx", import.meta.url), "utf8");
   assert.match(editor, /data-testid="translations-guide"/);
   assert.equal((editor.match(/data-help=/g) ?? []).length, 5);
+  const bulk = readFileSync(new URL("../components/admin/bulk-translate-panel.tsx", import.meta.url), "utf8");
+  assert.match(editor, /<BulkTranslatePanel/);
+  assert.equal((bulk.match(/<Button/g) ?? []).length, (bulk.match(/data-help=/g) ?? []).length);
 });

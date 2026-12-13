@@ -60,3 +60,8 @@ legacy translations. Production remains read-only for agent preparation.
 blank and stale rows; list stale rows separately. Guard all original languages,
 not only the languages outside the insertion scope. Safe repeats may exempt only
 the file's originally missing keys, with their exact expected values verified.
+The owner approved an owner-triggered bulk machine translation in the Prevodi tab (13 Dec 2026): proposals first, saved only after review, missing rows only. This is a tool he runs himself; it does not authorize the agent to translate existing guides on its own.
+
+**Why:** The owner asked for a simpler way to translate than item-by-item, with cost and review control.
+
+**How to apply:** Never overwrite existing translations from the bulk path; keep the review step; never run it against a real tenant on the owner's behalf.

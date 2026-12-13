@@ -60,7 +60,8 @@ test("content capabilities gate structural controls/restoration and import/expor
   assert.match(content, /operatorPlaceCreation=\{operatorPlaceCreation\} onDone=\{\(\) => setAddOpen\(false\)\}/);
   assert.match(translations, /const list = entries \?\? \[\]/);
   assert.match(translations, /onSave=\{\(value\) =>\s*upsert\.mutate\(/);
-  assert.match(translations, /\{permissions\.canManageContent && <div className="ml-auto flex items-center gap-2">/);
+  // JSON export/import endpoints are operator-only on the server.
+  assert.match(translations, /\{permissions\.isOperator && <div className="ml-auto flex items-center gap-2">/);
   assert.match(translations, /<Download[^>]*\/> Izvozi JSON/);
   assert.match(translations, /<Upload[^>]*\/>}\s*Uvozi JSON/);
 });

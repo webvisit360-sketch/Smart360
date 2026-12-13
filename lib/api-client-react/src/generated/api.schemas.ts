@@ -4162,6 +4162,56 @@ export interface TranslationImportReport {
   unknownKeys: string[];
 }
 
+export interface MachineTranslationPreviewBody {
+  lang: string;
+  offset?: number;
+}
+
+export interface MachineTranslationProposal {
+  key: string;
+  model: string;
+  recordId: string;
+  field: string;
+  source: string;
+  rich: boolean;
+  value: string;
+}
+
+export type MachineTranslationPreviewCost = {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  usd: number | null;
+};
+
+export interface MachineTranslationPreview {
+  lang: string;
+  proposals: MachineTranslationProposal[];
+  remaining: number;
+  totalMissing: number;
+  cost: MachineTranslationPreviewCost;
+}
+
+export interface MachineTranslationConfirmEntry {
+  model: string;
+  recordId: string;
+  field: string;
+  source: string;
+  value: string;
+}
+
+export interface MachineTranslationConfirmBody {
+  lang: string;
+  /** @maxItems 2000 */
+  entries: MachineTranslationConfirmEntry[];
+}
+
+export interface MachineTranslationConfirmReport {
+  set: number;
+  skippedExisting: number;
+  skippedChanged: number;
+}
+
 export type TranslationExportContent = {[key: string]: string};
 
 export type TranslationExportUi = {[key: string]: string};

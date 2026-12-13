@@ -7,7 +7,21 @@ import {
   ImportTranslationsBody,
   ImportTranslationsResponse,
   ExportTranslationsResponse,
+  PreviewMachineTranslationsBody,
+  PreviewMachineTranslationsResponse,
+  ConfirmMachineTranslationsBody,
+  ConfirmMachineTranslationsResponse,
 } from "@workspace/api-zod";
+import {
+  BulkTranslationInputError,
+  confirmBulkTranslation,
+  previewBulkTranslation,
+} from "../lib/bulkTranslation";
+import {
+  normalizeTranslationFailure,
+  translationFailureMessage,
+} from "../lib/creatorEditorialTranslation";
+import { LANGUAGE_REGISTRY } from "@workspace/guide-languages";
 import { requireAdmin } from "../lib/adminAuth";
 import { logChange } from "../lib/changelog";
 import {
@@ -151,6 +165,77 @@ router.post(
       summary: `Uvoženi prevodi · ${tenant.name.replace(/\s+/g, " ").trim().slice(0, 120)} · ${({ sl: "slovenščina", en: "angleščina", de: "nemščina", it: "italijanščina" } as Record<string, string>)[lang] ?? lang.slice(0, 32)}`,
     });
     res.json(ImportTranslationsResponse.parse(report));
+  }
+);
+
+// »Prevedi vse manjkajoče«: one batch of machine proposals, never written.
+router.post(
+  "/admin/tenants/:id/translations/machine/preview",
+  async (req, res): Promise<void> => {
+    const tenant = await loadTenant(firstParam(req.params["id"]));
+    if (!tenant) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
+    const parsed = PreviewMachineTranslationsBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Zahteva ni veljavna." });
+      return;
+    }
+    const lang = parsed.data.lang.toLowerCase();
+    try {
+      const preview = await previewBulkTranslation(tenant, lang, Math.max(0, Math.floor(parsed.data.offset ?? 0)), undefined, {
+        log: (event, metadata) => req.log.warn({ event, ...metadata }, "Bulk translation provider attempt"),
+      });
+      res.json(PreviewMachineTranslationsResponse.parse(preview));
+    } catch (error) {
+      if (error instanceof BulkTranslationInputError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      const failure = normalizeTranslationFailure(error);
+      req.log.warn({ category: failure.category, httpStatus: failure.httpStatus, code: failure.code, tenantId: tenant.id, lang }, "Bulk translation failed");
+      res.status(502).json({ error: translationFailureMessage(failure) });
+    }
+  }
+);
+
+// Saves reviewed proposals: only still-missing rows with an unchanged source.
+router.post(
+  "/admin/tenants/:id/translations/machine/confirm",
+  async (req, res): Promise<void> => {
+    const tenant = await loadTenant(firstParam(req.params["id"]));
+    if (!tenant) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
+    const parsed = ConfirmMachineTranslationsBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Zahteva ni veljavna." });
+      return;
+    }
+    const lang = parsed.data.lang.toLowerCase();
+    try {
+      const report = await confirmBulkTranslation(tenant, lang, parsed.data.entries);
+      invalidateTenantCache();
+      if (report.set > 0) {
+        await logChange({
+          tenantId: tenant.id,
+          tenantName: tenant.name,
+          action: "update",
+          entity: "translations",
+          detail: `strojni prevod ${lang}: ${report.set} zapisanih, ${report.skippedExisting} že prevedenih, ${report.skippedChanged} s spremenjenim izvirnikom`,
+          summary: `Strojno prevedena manjkajoča besedila (${report.set}) · ${LANGUAGE_REGISTRY.find((l) => l.code === lang)?.name ?? lang}`,
+        });
+      }
+      res.json(ConfirmMachineTranslationsResponse.parse(report));
+    } catch (error) {
+      if (error instanceof BulkTranslationInputError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      throw error;
+    }
   }
 );
 

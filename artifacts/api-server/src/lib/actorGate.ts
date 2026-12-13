@@ -289,6 +289,9 @@ export const ADMIN_ROUTE_REGISTRY: RouteSpec[] = [
   { method: "get", path: "/admin/tenants/:id/translations", binding: T_ID },
   { method: "get", path: "/admin/tenants/:id/translations/overview", binding: T_ID },
   { method: "post", path: "/admin/tenants/:id/translations/import", binding: OP_T_ID },
+  // Matrix: hosts in both modes may run »prevedi manjkajoče« on their own guide.
+  { method: "post", path: "/admin/tenants/:id/translations/machine/preview", binding: T_ID },
+  { method: "post", path: "/admin/tenants/:id/translations/machine/confirm", binding: T_ID },
   { method: "get", path: "/admin/tenants/:id/translations/export", binding: OP_T_ID },
 
   // ── Site plan (adminSitePlan.ts) ─────────────────────────────────────────

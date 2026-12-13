@@ -21,6 +21,7 @@ import { RichTextEditor } from "@/components/admin/rich-text-editor";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { useTenantPermissions } from "@/hooks/use-tenant-permissions";
+import { BulkTranslatePanel } from "@/components/admin/bulk-translate-panel";
 
 import { LANGUAGE_REGISTRY } from "@workspace/guide-languages";
 const LANGS = LANGUAGE_REGISTRY.filter(l => l.code !== "sl").map(l => ({ code: l.code, label: `${l.name} (${l.code.toUpperCase()})` }));
@@ -103,6 +104,10 @@ export function TranslationsEditor({ tenantId }: { tenantId: string }) {
   const missingCount = (entries ?? []).filter((e) => !e.value).length;
   const staleCount = (entries ?? []).filter((e) => e.stale).length;
   const langName = LANGS.find((l) => l.code === lang)?.label ?? lang;
+  const headingFor = (entry: { model: string; recordId: string; field: string }) =>
+    `${MODEL_LABEL[entry.model] ?? entry.model}${recordNames.get(entry.recordId) && !["name", "title", "label"].includes(entry.field) ? ` »${recordNames.get(entry.recordId)}«` : ""} · ${fieldLabel(entry.field)}`;
+  // The postal address is shared by all languages and never translated.
+  const machineMissing = (entries ?? []).filter((e) => !e.value && !(e.model === "tenant" && e.field === "address")).length;
 
   const handleExport = async () => {
     try {
@@ -141,9 +146,10 @@ export function TranslationsEditor({ tenantId }: { tenantId: string }) {
       <div className="rounded-[14px] border border-[#E8EBE6] bg-[#F4F6F2] p-4 text-sm text-[#121A14]" data-testid="translations-guide">
         <p className="font-bold">Kako prevedete vodnik</p>
         <ol className="mt-2 list-decimal space-y-1.5 pl-5">
-          <li><b>Strojni prevod naslova in opisa vnosa:</b> v »Sekcije in vnosi« (ali Okolica, Dogodki, Ponudba) odprite vnos, v razdelku »Prevodi naslova in opisa« kliknite »Prevedi manjkajoče jezike«, preglejte predloge in kliknite »Shrani«. Prevede v vse jezike naenkrat.</li>
-          <li><b>Ročno, tukaj:</b> zgoraj izberite jezik, kliknite »Manjka prevod«, desno vpišite prevod in kliknite »Shrani prevod«. Tako prevedete tudi imena sekcij in kategorij, alineje in opombe, ki jih strojni prevod v vnosu ne zajame.</li>
-          <li><b>Zunanji prevajalec:</b> »Izvozi JSON« prenese datoteko izbranega jezika; prevedeno datoteko naložite z »Uvozi JSON«. Vaši ročni prevodi ostanejo.</li>
+          <li><b>Vse naenkrat:</b> zgoraj izberite jezik in kliknite »Prevedi vse manjkajoče«. Predloge preglejte, po potrebi popravite in kliknite »Shrani izbrane«. Obstoječi prevodi ostanejo nespremenjeni.</li>
+          <li><b>Strojni prevod enega vnosa:</b> v »Sekcije in vnosi« (ali Okolica, Dogodki, Ponudba) odprite vnos, v razdelku »Prevodi naslova in opisa« kliknite »Prevedi manjkajoče jezike«, preglejte predloge in kliknite »Shrani«. Prevede v vse jezike naenkrat.</li>
+          <li><b>Ročno, tukaj:</b> zgoraj izberite jezik, kliknite »Manjka prevod«, desno vpišite prevod in kliknite »Shrani prevod«. Tako tudi popravite strojni prevod.</li>
+          <li><b>Zunanji prevajalec (samo Smart360):</b> »Izvozi JSON« prenese datoteko izbranega jezika; prevedeno datoteko naložite z »Uvozi JSON«. Vaši ročni prevodi ostanejo.</li>
         </ol>
         <p className="mt-2 text-[#66716A]">Levo je slovenski izvirnik, desno prevod. Oranžna vrstica pomeni, da se je slovensko besedilo po prevodu spremenilo — prevod preverite. Kjer prevoda ni, gost vidi angleško, sicer slovensko besedilo. Gostje vidijo prevode po »Objavi spremembe«.</p>
       </div>
@@ -162,7 +168,7 @@ export function TranslationsEditor({ tenantId }: { tenantId: string }) {
             {ov.stale > 0 && <span className="text-amber-600"> · {ov.stale} za preverjanje</span>}
           </span>
         )}
-        {permissions.canManageContent && <div className="ml-auto flex items-center gap-2">
+        {permissions.isOperator && <div className="ml-auto flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={handleExport} data-help={`Prenese datoteko JSON z vsemi besedili za jezik ${langName}: za zunanjega prevajalca ali kot varnostno kopijo.`}>
             <Download className="w-4 h-4 mr-2" /> Izvozi JSON
           </Button>
@@ -183,6 +189,18 @@ export function TranslationsEditor({ tenantId }: { tenantId: string }) {
           />
         </div>}
       </div>
+
+      {!isLoading && (
+        <BulkTranslatePanel
+          key={lang}
+          tenantId={tenantId}
+          lang={lang}
+          langName={langName}
+          missingCount={machineMissing}
+          headingFor={headingFor}
+          onSaved={(message) => { invalidate(); toast({ title: "Prevodi shranjeni", description: message }); }}
+        />
+      )}
 
       <div className="flex items-center gap-2 text-sm">
         {([
@@ -212,7 +230,7 @@ export function TranslationsEditor({ tenantId }: { tenantId: string }) {
               // instead of showing a stale one from another language.
               key={`${lang}:${entry.key}:${entry.value ?? ""}`}
               entry={entry}
-              heading={`${MODEL_LABEL[entry.model] ?? entry.model}${recordNames.get(entry.recordId) && !["name", "title", "label"].includes(entry.field) ? ` »${recordNames.get(entry.recordId)}«` : ""} · ${fieldLabel(entry.field)}`}
+              heading={headingFor(entry)}
               saving={upsert.isPending}
               onSave={(value) =>
                 upsert.mutate({

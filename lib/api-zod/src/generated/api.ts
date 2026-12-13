@@ -7057,6 +7057,69 @@ export const ImportTranslationsResponse = zod.object({
 
 
 /**
+ * @summary Machine-translation proposals for one batch of missing rows of one language (no write)
+ */
+export const PreviewMachineTranslationsParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const PreviewMachineTranslationsBody = zod.object({
+  "lang": zod.string(),
+  "offset": zod.number().optional()
+})
+
+export const PreviewMachineTranslationsResponse = zod.object({
+  "lang": zod.string(),
+  "proposals": zod.array(zod.object({
+  "key": zod.string(),
+  "model": zod.string(),
+  "recordId": zod.string(),
+  "field": zod.string(),
+  "source": zod.string(),
+  "rich": zod.boolean(),
+  "value": zod.string()
+})),
+  "remaining": zod.number(),
+  "totalMissing": zod.number(),
+  "cost": zod.object({
+  "model": zod.string(),
+  "inputTokens": zod.number(),
+  "outputTokens": zod.number(),
+  "usd": zod.number().nullable()
+})
+})
+
+
+/**
+ * @summary Save reviewed proposals; only still-missing rows with an unchanged source are written
+ */
+export const ConfirmMachineTranslationsParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const confirmMachineTranslationsBodyEntriesMax = 2000;
+
+
+
+export const ConfirmMachineTranslationsBody = zod.object({
+  "lang": zod.string(),
+  "entries": zod.array(zod.object({
+  "model": zod.string(),
+  "recordId": zod.string(),
+  "field": zod.string(),
+  "source": zod.string(),
+  "value": zod.string()
+})).max(confirmMachineTranslationsBodyEntriesMax)
+})
+
+export const ConfirmMachineTranslationsResponse = zod.object({
+  "set": zod.number(),
+  "skippedExisting": zod.number(),
+  "skippedChanged": zod.number()
+})
+
+
+/**
  * @summary Export one language in exactly the import format
  */
 export const ExportTranslationsParams = zod.object({

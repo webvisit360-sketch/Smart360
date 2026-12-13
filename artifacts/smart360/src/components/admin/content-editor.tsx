@@ -1592,6 +1592,13 @@ function OrdinaryItemDialog({ mode, tenantId, categoryId, sectionKey, category: 
                 translateMissing.isPending ||
                 translationRefresh.length === 0
               }
+              title={
+                translationsQuery.isError
+                  ? "Prevodov tega vnosa ni bilo mogoče naložiti"
+                  : !translationsQuery.isLoading && !translateMissing.isPending && translationRefresh.length === 0
+                    ? "Ni ničesar za prevesti: vsi jeziki so prevedeni ali pa je slovenski naslov in opis prazen"
+                    : undefined
+              }
               onClick={() => {
                 const scopedItemId = item.id;
                 const scopedSource = sourceDraftRef.current;

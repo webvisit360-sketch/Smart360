@@ -2913,6 +2913,52 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TranslationImportReport"
+  /admin/tenants/{id}/translations/machine/preview:
+    post:
+      operationId: previewMachineTranslations
+      tags: [translations]
+      summary: Machine-translation proposals for one batch of missing rows of one language (no write)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MachineTranslationPreviewBody"
+      responses:
+        "200":
+          description: Proposals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MachineTranslationPreview"
+  /admin/tenants/{id}/translations/machine/confirm:
+    post:
+      operationId: confirmMachineTranslations
+      tags: [translations]
+      summary: Save reviewed proposals; only still-missing rows with an unchanged source are written
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MachineTranslationConfirmBody"
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MachineTranslationConfirmReport"
   /admin/tenants/{id}/translations/export:
     get:
       operationId: exportTranslations
@@ -6445,6 +6491,68 @@ components:
           type: array
           items: { type: string }
       required: [set, skippedUnknown, unchanged, kept, unknownKeys]
+    MachineTranslationPreviewBody:
+      type: object
+      properties:
+        lang: { type: string }
+        offset: { type: number }
+      required: [lang]
+    MachineTranslationProposal:
+      type: object
+      properties:
+        key: { type: string }
+        model: { type: string }
+        recordId: { type: string }
+        field: { type: string }
+        source: { type: string }
+        rich: { type: boolean }
+        value: { type: string }
+      required: [key, model, recordId, field, source, rich, value]
+    MachineTranslationPreview:
+      type: object
+      properties:
+        lang: { type: string }
+        proposals:
+          type: array
+          items:
+            $ref: "#/components/schemas/MachineTranslationProposal"
+        remaining: { type: number }
+        totalMissing: { type: number }
+        cost:
+          type: object
+          properties:
+            model: { type: string }
+            inputTokens: { type: number }
+            outputTokens: { type: number }
+            usd: { type: number, nullable: true }
+          required: [model, inputTokens, outputTokens, usd]
+      required: [lang, proposals, remaining, totalMissing, cost]
+    MachineTranslationConfirmEntry:
+      type: object
+      properties:
+        model: { type: string }
+        recordId: { type: string }
+        field: { type: string }
+        source: { type: string }
+        value: { type: string }
+      required: [model, recordId, field, source, value]
+    MachineTranslationConfirmBody:
+      type: object
+      properties:
+        lang: { type: string }
+        entries:
+          type: array
+          maxItems: 2000
+          items:
+            $ref: "#/components/schemas/MachineTranslationConfirmEntry"
+      required: [lang, entries]
+    MachineTranslationConfirmReport:
+      type: object
+      properties:
+        set: { type: number }
+        skippedExisting: { type: number }
+        skippedChanged: { type: number }
+      required: [set, skippedExisting, skippedChanged]
     TranslationExport:
       type: object
       properties:
