@@ -4,6 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
 import { vibrate } from "@/lib/haptics"
+import { Check } from "lucide-react"
 
 const buttonVariants = cva(
   "inline-flex items-center justify-center whitespace-nowrap rounded-[13px] text-[14px] font-[800] ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:bg-[#ECF0EA] disabled:text-[#A9B2A8] btn-3d",
@@ -87,10 +88,13 @@ export interface AdminButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof adminButtonVariants> {
   asChild?: boolean
+  /** Owner (13. 12. 2026): a completed action turns the button white with a
+   * check, so it is obvious the work was done. Pair with `useDoneMarker`. */
+  done?: boolean
 }
 
 const AdminButton = React.forwardRef<HTMLButtonElement, AdminButtonProps>(
-  ({ className, variant, size, asChild = false, onClick, ...props }, ref) => {
+  ({ className, variant, size, asChild = false, onClick, done = false, children, ...props }, ref) => {
     const Comp = asChild ? Slot : "button"
     const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
       vibrate()
@@ -98,11 +102,20 @@ const AdminButton = React.forwardRef<HTMLButtonElement, AdminButtonProps>(
     }
     return (
       <Comp
-        className={cn(adminButtonVariants({ variant, size, className }))}
+        className={cn(adminButtonVariants({ variant, size, className }), done && "admin-ui-button--done")}
         ref={ref}
         onClick={handleClick}
+        data-done={done || undefined}
         {...props}
-      />
+      >
+        {done && !asChild ? (
+          <>
+            <Check aria-hidden="true" className="h-4 w-4 shrink-0" />
+            {children}
+            <span className="sr-only"> (opravljeno)</span>
+          </>
+        ) : children}
+      </Comp>
     )
   },
 )

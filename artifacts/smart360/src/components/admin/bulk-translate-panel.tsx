@@ -11,6 +11,7 @@ import { AdminButton as Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Loader2, Languages } from "lucide-react";
 import { mutationErrorMessage } from "@/lib/manual-pin-feedback";
+import { useDoneMarker } from "@/lib/use-done-marker";
 
 type Row = MachineTranslationProposal & { selected: boolean };
 
@@ -36,6 +37,9 @@ export function BulkTranslatePanel({
   const [remaining, setRemaining] = useState(0);
   const [costUsd, setCostUsd] = useState<number | null>(0);
   const confirm = useConfirmMachineTranslations();
+  const [savedNote, setSavedNote] = useState("");
+  const selectedKey = (rows ?? []).filter((r) => r.selected).map((r) => [r.key, r.value]);
+  const saved = useDoneMarker(selectedKey);
 
   const run = async (start: Row[]) => {
     setRunning(true);
@@ -63,7 +67,7 @@ export function BulkTranslatePanel({
     }
   };
 
-  const reset = () => { setRows(null); setError(""); setRemaining(0); setCostUsd(0); };
+  const reset = () => { setRows(null); setError(""); setRemaining(0); setCostUsd(0); setSavedNote(""); };
 
   if (rows === null) {
     return (
@@ -86,13 +90,19 @@ export function BulkTranslatePanel({
   }
 
   const selected = rows.filter((r) => r.selected);
+  const saveKey = selectedKey;
   const save = () => confirm.mutate(
     { id: tenantId, data: { lang, entries: selected.map(({ model, recordId, field, source, value }) => ({ model, recordId, field, source, value })) } },
     {
       onSuccess: (report) => {
-        reset();
+        // Keep the review open with a white »done« button (owner, 13. 12. 2026)
+        // so it is obvious the save happened; »Zapri« closes the panel.
+        setError("");
+        saved.markDone(saveKey);
         const skipped = report.skippedExisting + report.skippedChanged;
-        onSaved(`Shranjenih prevodov: ${report.set}${skipped ? ` · preskočenih (medtem prevedeno ali spremenjen izvirnik): ${skipped}` : ""}. Gostje jih vidijo po »Objavi spremembe«.`);
+        const message = `Shranjenih prevodov: ${report.set}${skipped ? ` · preskočenih (medtem prevedeno ali spremenjen izvirnik): ${skipped}` : ""}. Gostje jih vidijo po »Objavi spremembe«.`;
+        setSavedNote(message);
+        onSaved(message);
       },
       onError: (err) => setError(mutationErrorMessage(err) ?? "Shranjevanje ni uspelo."),
     },
@@ -110,11 +120,12 @@ export function BulkTranslatePanel({
       <p className="text-[#66716A]">Preglejte predloge in jih po potrebi popravite. Odznačite tiste, ki jih ne želite. Shranijo se šele z »Shrani izbrane«.</p>
       {progress && <p role="status" className="text-[#66716A]"><Loader2 className="mr-1 inline h-4 w-4 animate-spin" />{progress}</p>}
       {error && <p role="alert" className="rounded-[10px] border border-[#DD9A2B] px-3 py-2 text-[#68460A]">{error}</p>}
+      {saved.done && savedNote && <p role="status" className="rounded-[10px] border border-[#157347] px-3 py-2 text-[#157347]">{savedNote}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={running || confirm.isPending || selected.length === 0} onClick={save}
+        <Button size="sm" done={saved.done} disabled={running || confirm.isPending || selected.length === 0 || saved.done} onClick={save}
           data-help="Shrani izbrane predloge kot prevode v osnutek vodnika. Že obstoječih prevodov ne prepiše. Gostje jih vidijo po »Objavi spremembe«.">
           {confirm.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          Shrani izbrane ({selected.length})
+          {saved.done ? `Shranjeno (${selected.length})` : `Shrani izbrane (${selected.length})`}
         </Button>
         {remaining > 0 && !running && (
           <Button size="sm" variant="outline" onClick={() => void run(rows)}
@@ -128,8 +139,8 @@ export function BulkTranslatePanel({
           {selected.length === rows.length ? "Odznači vse" : "Izberi vse"}
         </Button>
         <Button size="sm" variant="outline" disabled={running || confirm.isPending} onClick={reset}
-          data-help="Zavrže vse predloge. Nič se ne shrani.">
-          Zavrzi predloge
+          data-help={saved.done ? "Zapre pregled. Shranjeni prevodi ostanejo." : "Zavrže vse predloge. Nič se ne shrani."}>
+          {saved.done ? "Zapri" : "Zavrzi predloge"}
         </Button>
       </div>
       <ul className="max-h-[60vh] space-y-2 overflow-y-auto">

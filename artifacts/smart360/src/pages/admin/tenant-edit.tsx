@@ -285,6 +285,7 @@ export default function AdminTenantEdit() {
   // GB↔bytes conversion happens exactly once, on save).
   const [mediaQuotaGb, setMediaQuotaGb] = useState("2");
   const [orderPasswordDraft, setOrderPasswordDraft] = useState("");
+  const [orderPasswordSaved, setOrderPasswordSaved] = useState(false);
   const [orderPasswordConfigured, setOrderPasswordConfigured] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [publicationDialogOpen, setPublicationDialogOpen] = useState(false);
@@ -1924,12 +1925,14 @@ export default function AdminTenantEdit() {
                       onSuccess: (data) => {
                         setOrderPasswordConfigured(Boolean(data.orderPasswordConfigured));
                         setOrderPasswordDraft("");
+                        setOrderPasswordSaved(true);
                       },
                     })
                   }
+                  done={orderPasswordSaved && !orderPasswordDraft}
                   data-testid="save-order-password"
                 >
-                  Shrani geslo
+                  {orderPasswordSaved && !orderPasswordDraft ? "Geslo shranjeno" : "Shrani geslo"}
                 </Button>
                 {orderPasswordConfigured && (
                   <Button

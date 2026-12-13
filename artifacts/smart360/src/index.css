@@ -415,6 +415,11 @@
 [data-surface="admin"] .admin-ui-button--link:hover { text-decoration: underline; }
 /* Disabled admin buttons keep pointer events so the »Pomoč« layer can explain them; hover must not look clickable. */
 [data-surface="admin"] .admin-ui-button:disabled:hover { background: var(--card2); color: #A9B2A8; text-decoration: none; }
+/* Completed action (owner, 13. 12. 2026): white with accent border, also when disabled until the next change. */
+[data-surface="admin"] .admin-ui-button.admin-ui-button--done,
+[data-surface="admin"] .admin-ui-button.admin-ui-button--done:hover,
+[data-surface="admin"] .admin-ui-button.admin-ui-button--done:disabled,
+[data-surface="admin"] .admin-ui-button.admin-ui-button--done:disabled:hover { background: #FFFFFF; color: var(--acc); border-color: var(--acc); }
 [data-surface="admin"] .admin-ui-button[class*="rounded-full"] { border-radius: 13px !important; }
 [data-surface="admin"] button.rounded-full:not([data-admin-preserve] *) { border-radius: 13px; }
 

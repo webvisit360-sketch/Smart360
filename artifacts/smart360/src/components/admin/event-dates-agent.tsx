@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { AdminButton as Button } from "@/components/ui/button";
 import { refreshTenantAfterAdminWrite } from "@/lib/tenant-publication-state";
+import { useDoneMarker } from "@/lib/use-done-marker";
 
 type Proposal = {
   itemId: string;
@@ -30,13 +31,15 @@ export function EventDatesAgent({ tenantId }: { tenantId: string }) {
   const [proposals, setProposals] = useState<Proposal[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [result, setResult] = useState("");
+  const selectedKey = [...selected].sort();
+  const saved = useDoneMarker(selectedKey);
 
   const post = (path: string, body: unknown) => fetch(`${base}${path}`, {
     method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
 
   const scan = async () => {
-    setBusy(true); setError(""); setResult(""); setProposals(null);
+    setBusy(true); setError(""); setResult(""); setProposals(null); saved.clearDone();
     try {
       const res = await post("", {});
       if (!res.ok) { setError("Pregled ni uspel. Poskusite znova."); return; }
@@ -52,12 +55,14 @@ export function EventDatesAgent({ tenantId }: { tenantId: string }) {
 
   const confirm = async () => {
     setBusy(true); setError("");
+    const saveKey = selectedKey;
     try {
       const res = await post("/confirm", { itemIds: [...selected] });
       if (!res.ok) { setError("Shranjevanje ni uspelo. Poskusite znova."); return; }
       const data = await res.json() as { updated: number };
       setResult(`Shranjeni datumi: ${data.updated}. Gostje jih vidijo po Objavi.`);
-      setProposals(null);
+      // Keep the list with a white »done« button (owner, 13. 12. 2026).
+      saved.markDone(saveKey);
       await refreshTenantAfterAdminWrite(queryClient, tenantId);
     } catch {
       setError("Povezava ni uspela. Poskusite znova.");
@@ -85,7 +90,7 @@ export function EventDatesAgent({ tenantId }: { tenantId: string }) {
               <input
                 type="checkbox"
                 className="mt-1"
-                disabled={!row.label || busy}
+                disabled={!row.label || busy || saved.done}
                 checked={selected.has(row.itemId)}
                 onChange={(event) => setSelected((prev) => {
                   const next = new Set(prev);
@@ -102,8 +107,8 @@ export function EventDatesAgent({ tenantId }: { tenantId: string }) {
               </span>
             </label>
           ))}
-          <Button type="button" size="sm" disabled={busy || selected.size === 0} onClick={() => void confirm()} data-testid="button-event-dates-confirm">
-            {busy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Shrani izbrane datume ({selected.size})
+          <Button type="button" size="sm" done={saved.done} disabled={busy || selected.size === 0 || saved.done} onClick={() => void confirm()} data-testid="button-event-dates-confirm">
+            {busy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}{saved.done ? `Datumi shranjeni (${selected.size})` : `Shrani izbrane datume (${selected.size})`}
           </Button>
         </div>
       )}

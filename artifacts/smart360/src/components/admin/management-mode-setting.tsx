@@ -35,6 +35,7 @@ export function ManagementModeSetting({
   onSaved,
 }: ManagementModeSettingProps) {
   const [savedMode, setSavedMode] = useState(value);
+  const [savedOnce, setSavedOnce] = useState(false);
   const [draftMode, setDraftMode] = useState(value);
   const [confirmConcierge, setConfirmConcierge] = useState(false);
   const [error, setError] = useState("");
@@ -70,6 +71,7 @@ export function ManagementModeSetting({
       }
       setSavedMode(data.managementMode);
       setDraftMode(data.managementMode);
+      setSavedOnce(true);
       onSaved(data.managementMode);
     } catch (reason) {
       setDraftMode(savedMode);
@@ -172,11 +174,12 @@ export function ManagementModeSetting({
             <Button
               type="button"
               data-testid="save-management-mode"
+              done={savedOnce && !pending && draftMode === savedMode}
               disabled={pending || draftMode === savedMode}
               onClick={() => void save()}
             >
               {pending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {pending ? "Shranjujem …" : "Shrani način upravljanja"}
+              {pending ? "Shranjujem …" : savedOnce && draftMode === savedMode ? "Način shranjen" : "Shrani način upravljanja"}
             </Button>
           </div>
         </CardContent>

@@ -65,6 +65,8 @@ export function TranslationsEditor({ tenantId }: { tenantId: string }) {
     queryClient.invalidateQueries({ queryKey: getGetTranslationOverviewQueryKey(tenantId) });
   };
 
+  // Rows saved in this view keep a white »Shranjeno« button (owner, 13. 12. 2026).
+  const [justSaved, setJustSaved] = useState<Set<string>>(() => new Set());
   const upsert = useUpsertTranslation({
     mutation: {
       onSuccess: invalidate,
@@ -232,9 +234,12 @@ export function TranslationsEditor({ tenantId }: { tenantId: string }) {
               entry={entry}
               heading={headingFor(entry)}
               saving={upsert.isPending}
+              justSaved={justSaved.has(`${lang}:${entry.key}:${entry.value ?? ""}`)}
               onSave={(value) =>
                 upsert.mutate({
                   data: { model: entry.model, recordId: entry.recordId, field: entry.field, lang, value },
+                }, {
+                  onSuccess: () => setJustSaved((prev) => new Set(prev).add(`${lang}:${entry.key}:${value}`)),
                 })
               }
             />
@@ -249,11 +254,13 @@ function TranslationRow({
   entry,
   heading,
   saving,
+  justSaved,
   onSave,
 }: {
   entry: TranslationEntry;
   heading: string;
   saving: boolean;
+  justSaved: boolean;
   onSave: (value: string) => void;
 }) {
   const [value, setValue] = useState(entry.value ?? "");
@@ -293,10 +300,10 @@ function TranslationRow({
                 rows={Math.min(6, Math.max(1, Math.ceil(entry.source.length / 60)))}
               />
             )}
-            {dirty && (
-              <Button size="sm" onClick={() => onSave(value)} disabled={saving || !value.trim()} data-help="Shrani ta prevod v osnutek vodnika. Gostje ga vidijo po »Objavi spremembe«.">
-                {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Check className="w-4 h-4 mr-2" />}
-                Shrani prevod
+            {(dirty || justSaved) && (
+              <Button size="sm" done={!dirty && justSaved} onClick={() => onSave(value)} disabled={saving || !value.trim() || !dirty} data-help="Shrani ta prevod v osnutek vodnika. Gostje ga vidijo po »Objavi spremembe«.">
+                {!dirty && justSaved ? null : saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Check className="w-4 h-4 mr-2" />}
+                {!dirty && justSaved ? "Prevod shranjen" : "Shrani prevod"}
               </Button>
             )}
           </div>

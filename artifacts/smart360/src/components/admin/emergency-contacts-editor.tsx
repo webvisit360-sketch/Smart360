@@ -38,6 +38,7 @@ export function EmergencyContactsEditor({ tenantId }: { tenantId: string }) {
   const [rows, setRows] = useState<ContactRow[]>([]);
   const [baseline, setBaseline] = useState("[]");
   const [saving, setSaving] = useState(false);
+  const [savedOnce, setSavedOnce] = useState(false);
   const [translatingId, setTranslatingId] = useState<string | null>(null);
   const inputRefs = useRef(new Map<string, HTMLInputElement>());
   const dirty = useMemo(
@@ -76,6 +77,7 @@ export function EmergencyContactsEditor({ tenantId }: { tenantId: string }) {
       const saved = data.rows.map((row) => ({ ...row, key: row.id }));
       setRows(saved);
       setBaseline(JSON.stringify(normalized(saved)));
+      setSavedOnce(true);
       await refreshTenantAfterAdminWrite(queryClient, tenantId);
       toast({
         title: "Kontakti so shranjeni",
@@ -228,9 +230,9 @@ export function EmergencyContactsEditor({ tenantId }: { tenantId: string }) {
         <Button type="button" variant="outline" disabled={saving} onClick={addRow}>
           <Plus className="mr-2 h-4 w-4" /> Dodaj kontakt
         </Button>
-        <Button type="button" disabled={!dirty || saving || translatingId !== null} onClick={() => void save()}>
+        <Button type="button" done={savedOnce && !dirty && !saving} disabled={!dirty || saving || translatingId !== null} onClick={() => void save()}>
           {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          Shrani kontakte
+          {savedOnce && !dirty && !saving ? "Kontakti shranjeni" : "Shrani kontakte"}
         </Button>
         {dirty && <span className="text-xs font-medium text-amber-700">Neshranjene spremembe</span>}
       </div>
