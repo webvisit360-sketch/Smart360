@@ -15,6 +15,7 @@ import { purgeExpiredEnquiries, scheduleEnquiryRetention } from "./lib/enquiryRe
 import { runDecimalMediaQuotaBackfillAtStartup } from "./lib/mediaQuotaBackfill";
 import { runTriesteDistanceCorrectionAtStartup } from "./lib/triesteDistanceCorrection";
 import { runGrilOriginCorrectionAtStartup } from "./lib/grilOriginCorrection";
+import { runNindriEventTimesCorrectionAtStartup } from "./lib/nindriEventTimesCorrection";
 import { runLegacyTenantLivingGuideCutoversAtStartup } from "./lib/grilLivingGuideCutover";
 import { recoverCreatorSourceRunsAtStartup } from "./lib/creatorSourceRunService";
 import { runSharedTenantSkeletonSyncAtStartup } from "./lib/tenantSeeds";
@@ -139,6 +140,9 @@ ensureAdminAccount()
   // One-deploy, production-only restoration of Gril's confirmed Creator origin.
   // Remove this hook and its file immediately after production verification.
   .then(() => runGrilOriginCorrectionAtStartup())
+  // One-deploy, production-only Nindri Indri event times (owner-approved 13. 12. 2026).
+  // Remove this hook and its file immediately after production verification.
+  .then(() => runNindriEventTimesCorrectionAtStartup())
   .then(() => recoverCreatorSourceRunsAtStartup())
   // Keep the stored readiness flag equal to actual sl/en/de/it completeness.
   .then(() => runCreatorProposalContentReadySyncAtStartup())
