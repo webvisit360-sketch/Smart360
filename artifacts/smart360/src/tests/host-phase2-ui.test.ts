@@ -70,7 +70,7 @@ test("capabilities expose self-service settings but keep protected operator fiel
     assert.match(tenant, new RegExp(`\\{permissions\\.canEditIdentity && <div className=(?:"[^"]+"|\\{"[^"]+" \\+ previewFieldClass\\("[a-z-]+"\\)\\})(?: data-preview-field="[a-z-]+")?>\\s*<Label>${label}`));
   }
   assert.match(tenant, /\{permissions\.canEditAppearance && <div className="space-y-2">\s*<Label>URL naslovnične/);
-  assert.match(tenant, /\{permissions\.canManageContent && <div className="col-span-2 space-y-2">\s*<Label>Virtualni sprehod/);
+  assert.match(tenant, /\{permissions\.canManageContent && <AdminCoverMedia[\s\S]*?tourField=\{\s*<div className="space-y-2">\s*<Label>Virtualni sprehod/);
   for (const label of ["Google Maps povezava", "Latitude \\(zemljepisna širina\\)", "Longitude \\(zemljepisna dolžina\\)", "Nadomestna poizvedba za zemljevid \\(Map Query\\)"]) {
     assertIdentityGate(label);
   }

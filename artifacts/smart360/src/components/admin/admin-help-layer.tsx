@@ -113,7 +113,11 @@ export function AdminHelpLayer({ bottomOffset = 16 }: { bottomOffset?: number })
     const show = (el: Element) => {
       const text = resolveAdminHelp(el);
       if (!text || !el.isConnected) return false;
-      setTip({ text, rect: el.getBoundingClientRect() });
+      // Disabled buttons still explain themselves, plus why they are greyed out.
+      const disabled = (el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true";
+      const reason = el.getAttribute("title")?.trim();
+      const suffix = disabled ? ` Zdaj ni na voljo${reason && reason !== text ? `: ${reason.replace(/\.$/, "")}` : ""}.` : "";
+      setTip({ text: text + suffix, rect: el.getBoundingClientRect() });
       return true;
     };
 

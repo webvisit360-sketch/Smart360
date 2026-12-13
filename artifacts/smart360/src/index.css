@@ -413,6 +413,8 @@
 [data-surface="admin"] .admin-ui-button--destructive { background: var(--bg); color: var(--danger); border-color: #F2D6D2; }
 [data-surface="admin"] .admin-ui-button--link { height: auto; padding: 0; color: var(--acc); background: transparent; }
 [data-surface="admin"] .admin-ui-button--link:hover { text-decoration: underline; }
+/* Disabled admin buttons keep pointer events so the »Pomoč« layer can explain them; hover must not look clickable. */
+[data-surface="admin"] .admin-ui-button:disabled:hover { background: var(--card2); color: #A9B2A8; text-decoration: none; }
 [data-surface="admin"] .admin-ui-button[class*="rounded-full"] { border-radius: 13px !important; }
 [data-surface="admin"] button.rounded-full:not([data-admin-preserve] *) { border-radius: 13px; }
 

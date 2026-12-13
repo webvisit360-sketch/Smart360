@@ -61,7 +61,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 Button.displayName = "Button"
 
 const adminButtonVariants = cva(
-  "admin-ui-button inline-flex items-center justify-center whitespace-nowrap text-[14px] font-[800] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#157347] focus-visible:ring-offset-2 disabled:pointer-events-none",
+  "admin-ui-button inline-flex items-center justify-center whitespace-nowrap text-[14px] font-[800] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#157347] focus-visible:ring-offset-2",
   {
     variants: {
       variant: {

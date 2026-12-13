@@ -89,3 +89,4 @@
 - [Tour recording paused](tour-recording-paused.md) — owner paused recorder globally; re-enable only on his explicit word; web cannot record GPS while phone sleeps.
 - [Living Guide events location](living-guide-events-location.md) — LG events are an explore-section category keyed events; never find events by section key alone.
 - [Guide twin + update mode](guide-twin-update.md) — overwrite only explicit fields after old→new preview; offer lists replaced whole; normal import stays fill-only.
+- [Admin help coverage](admin-help-coverage.md) — help is dictionary-driven and silent on gaps; disabled buttons must stay hoverable; audit labels via AST.

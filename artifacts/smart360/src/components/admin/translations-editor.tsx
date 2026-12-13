@@ -27,6 +27,21 @@ const LANGS = LANGUAGE_REGISTRY.filter(l => l.code !== "sl").map(l => ({ code: l
 
 type Filter = "vse" | "manjka" | "spremenjen";
 
+const MODEL_LABEL: Record<string, string> = { tenant: "Nastanitev", section: "Sekcija", category: "Kategorija", item: "Vnos" };
+
+/** Plain-Slovenian name of a translatable field (owner, Dec 2026: rows must say what they are). */
+export function fieldLabel(field: string): string {
+  const indexed = /^(body|bullets)\[(\d+)\]$/.exec(field);
+  if (indexed) return indexed[1] === "body" ? `Opis, ${Number(indexed[2]) + 1}. odstavek` : `Alineja ${Number(indexed[2]) + 1}`;
+  return ({
+    name: "Ime", subtitle: "Podnaslov", address: "Naslov", title: "Naslov", label: "Ime kategorije",
+    body: "Opis", noteText: "Opomba", priceUnit: "Enota cene",
+    "eventSchedule.locationText": "Kraj dogodka", "eventSchedule.ageText": "Starost obiskovalcev",
+  } as Record<string, string>)[field] ?? field;
+}
+
+const plain = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+
 export function TranslationsEditor({ tenantId }: { tenantId: string }) {
   const [lang, setLang] = useState("en");
   const [filter, setFilter] = useState<Filter>("vse");
@@ -77,6 +92,17 @@ export function TranslationsEditor({ tenantId }: { tenantId: string }) {
   }, [entries, filter]);
 
   const ov = overview?.find((o) => o.lang === lang);
+  // Which entry a row belongs to: the record's name/title/label row.
+  const recordNames = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const e of entries ?? []) {
+      if (["name", "title", "label"].includes(e.field) && !names.has(e.recordId)) names.set(e.recordId, plain(e.source));
+    }
+    return names;
+  }, [entries]);
+  const missingCount = (entries ?? []).filter((e) => !e.value).length;
+  const staleCount = (entries ?? []).filter((e) => e.stale).length;
+  const langName = LANGS.find((l) => l.code === lang)?.label ?? lang;
 
   const handleExport = async () => {
     try {
@@ -112,25 +138,35 @@ export function TranslationsEditor({ tenantId }: { tenantId: string }) {
 
   return (
     <div className="space-y-4">
+      <div className="rounded-[14px] border border-[#E8EBE6] bg-[#F4F6F2] p-4 text-sm text-[#121A14]" data-testid="translations-guide">
+        <p className="font-bold">Kako prevedete vodnik</p>
+        <ol className="mt-2 list-decimal space-y-1.5 pl-5">
+          <li><b>Strojni prevod naslova in opisa vnosa:</b> v »Sekcije in vnosi« (ali Okolica, Dogodki, Ponudba) odprite vnos, v razdelku »Prevodi naslova in opisa« kliknite »Prevedi manjkajoče jezike«, preglejte predloge in kliknite »Shrani«. Prevede v vse jezike naenkrat.</li>
+          <li><b>Ročno, tukaj:</b> zgoraj izberite jezik, kliknite »Manjka prevod«, desno vpišite prevod in kliknite »Shrani prevod«. Tako prevedete tudi imena sekcij in kategorij, alineje in opombe, ki jih strojni prevod v vnosu ne zajame.</li>
+          <li><b>Zunanji prevajalec:</b> »Izvozi JSON« prenese datoteko izbranega jezika; prevedeno datoteko naložite z »Uvozi JSON«. Vaši ročni prevodi ostanejo.</li>
+        </ol>
+        <p className="mt-2 text-[#66716A]">Levo je slovenski izvirnik, desno prevod. Oranžna vrstica pomeni, da se je slovensko besedilo po prevodu spremenilo — prevod preverite. Kjer prevoda ni, gost vidi angleško, sicer slovensko besedilo. Gostje vidijo prevode po »Objavi spremembe«.</p>
+      </div>
+
       <div className="flex flex-wrap items-center gap-3">
         <Tabs value={lang} onValueChange={setLang}>
-          <TabsList>
+          <TabsList className="h-auto flex-wrap">
             {LANGS.map((l) => (
-              <TabsTrigger key={l.code} value={l.code}>{l.label}</TabsTrigger>
+              <TabsTrigger key={l.code} value={l.code} data-help={`Prikaže prevode v jezik ${l.label}.`}>{l.label}</TabsTrigger>
             ))}
           </TabsList>
         </Tabs>
         {ov && (
-          <span className="text-sm text-muted-foreground">
-            Prevedeno {ov.translated}/{ov.total}
-            {ov.stale > 0 && <span className="text-amber-600"> · {ov.stale} zastarelih</span>}
+          <span className="text-sm text-muted-foreground" data-testid="translations-coverage">
+            {langName}: prevedeno {ov.translated} od {ov.total}
+            {ov.stale > 0 && <span className="text-amber-600"> · {ov.stale} za preverjanje</span>}
           </span>
         )}
         {permissions.canManageContent && <div className="ml-auto flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={handleExport}>
+          <Button variant="outline" size="sm" onClick={handleExport} data-help={`Prenese datoteko JSON z vsemi besedili za jezik ${langName}: za zunanjega prevajalca ali kot varnostno kopijo.`}>
             <Download className="w-4 h-4 mr-2" /> Izvozi JSON
           </Button>
-          <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={importMutation.isPending}>
+          <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={importMutation.isPending} data-help={`Naloži prevedeno datoteko JSON za jezik ${langName} (prej izvoženo). Ročni prevodi ostanejo; gostje vidijo prevode po objavi.`}>
             {importMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Upload className="w-4 h-4 mr-2" />}
             Uvozi JSON
           </Button>
@@ -150,12 +186,12 @@ export function TranslationsEditor({ tenantId }: { tenantId: string }) {
 
       <div className="flex items-center gap-2 text-sm">
         {([
-          ["vse", "Vse"],
-          ["manjka", "Manjka prevod"],
-          ["spremenjen", "Izvirnik se je spremenil"],
-        ] as [Filter, string][]).map(([val, label]) => (
-          <Button key={val} variant={filter === val ? "default" : "outline"} size="sm" onClick={() => setFilter(val)}>
-            {label}
+          ["vse", "Vse", (entries ?? []).length, "Prikaže vsa besedila vodnika za izbrani jezik."],
+          ["manjka", "Manjka prevod", missingCount, "Prikaže samo besedila, ki v izbranem jeziku še nimajo prevoda."],
+          ["spremenjen", "Izvirnik se je spremenil", staleCount, "Prikaže prevode, pri katerih se je slovensko besedilo po prevajanju spremenilo; preverite in shranite jih znova."],
+        ] as [Filter, string, number, string][]).map(([val, label, count, help]) => (
+          <Button key={val} variant={filter === val ? "default" : "outline"} size="sm" onClick={() => setFilter(val)} data-help={help}>
+            {label} ({count})
           </Button>
         ))}
         <span className="text-muted-foreground ml-2">{filtered.length} vrstic</span>
@@ -176,6 +212,7 @@ export function TranslationsEditor({ tenantId }: { tenantId: string }) {
               // instead of showing a stale one from another language.
               key={`${lang}:${entry.key}:${entry.value ?? ""}`}
               entry={entry}
+              heading={`${MODEL_LABEL[entry.model] ?? entry.model}${recordNames.get(entry.recordId) && !["name", "title", "label"].includes(entry.field) ? ` »${recordNames.get(entry.recordId)}«` : ""} · ${fieldLabel(entry.field)}`}
               saving={upsert.isPending}
               onSave={(value) =>
                 upsert.mutate({
@@ -192,10 +229,12 @@ export function TranslationsEditor({ tenantId }: { tenantId: string }) {
 
 function TranslationRow({
   entry,
+  heading,
   saving,
   onSave,
 }: {
   entry: TranslationEntry;
+  heading: string;
   saving: boolean;
   onSave: (value: string) => void;
 }) {
@@ -203,7 +242,7 @@ function TranslationRow({
   const dirty = value !== (entry.value ?? "");
   if (entry.model === "tenant" && entry.field === "address") {
     return <Card><CardContent className="pt-4 space-y-2">
-      <code className="text-xs">{entry.key}</code>
+      <p className="text-xs font-semibold text-muted-foreground" title={entry.key}>{heading}</p>
       <p>{entry.value ?? entry.source}</p>
       <p className="text-xs text-muted-foreground">Enoten naslov za vseh sedem jezikov. Uredite ga v nastavitvah nastanitve, v polju »Naslov nastanitve (vsi jeziki)«.</p>
     </CardContent></Card>;
@@ -213,8 +252,9 @@ function TranslationRow({
     <Card className={entry.stale ? "border-amber-400" : undefined}>
       <CardContent className="pt-4 space-y-2">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <code className="bg-muted px-1.5 py-0.5 rounded">{entry.key}</code>
-          {entry.stale && <span className="text-amber-600 font-medium">izvirnik se je spremenil</span>}
+          <span className="font-semibold text-[#121A14]" title={entry.key}>{heading}</span>
+          {!entry.value && <span className="text-[#66716A]">· manjka prevod</span>}
+          {entry.stale && <span className="text-amber-600 font-medium">· izvirnik se je spremenil, preverite prevod</span>}
         </div>
         <div className="grid md:grid-cols-2 gap-3">
           <div className="text-sm bg-muted/50 rounded-md p-3">
@@ -236,7 +276,7 @@ function TranslationRow({
               />
             )}
             {dirty && (
-              <Button size="sm" onClick={() => onSave(value)} disabled={saving || !value.trim()}>
+              <Button size="sm" onClick={() => onSave(value)} disabled={saving || !value.trim()} data-help="Shrani ta prevod v osnutek vodnika. Gostje ga vidijo po »Objavi spremembe«.">
                 {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Check className="w-4 h-4 mr-2" />}
                 Shrani prevod
               </Button>

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { findAdminHelp, normalizeHelpLabel } from "../lib/admin-help";
+import { readFileSync } from "node:fs";
 
 test("labels normalise away counts, sizes and decoration", () => {
   assert.equal(normalizeHelpLabel("Shrani izbrane datume (5)"), "shrani izbrane datume");
@@ -26,4 +27,16 @@ test("specific prefixes win over generic fallbacks; unknown labels stay silent",
   assert.match(findAdminHelp("Premakni zemljevid navzgor")!, /vrstnem redu/);
   assert.match(findAdminHelp("", { testId: "button-toggle-panorama-3" })!, /panoramo/);
   assert.equal(findAdminHelp("Nekaj čisto neznanega"), null);
+});
+
+test("disabled admin buttons stay hoverable so help can explain them", () => {
+  const button = readFileSync(new URL("../components/ui/button.tsx", import.meta.url), "utf8");
+  const admin = button.slice(button.indexOf("const adminButtonVariants"));
+  assert.doesNotMatch(admin.slice(0, admin.indexOf("{")), /pointer-events-none/);
+});
+
+test("translations tab explains every control", () => {
+  const editor = readFileSync(new URL("../components/admin/translations-editor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /data-testid="translations-guide"/);
+  assert.equal((editor.match(/data-help=/g) ?? []).length, 5);
 });
