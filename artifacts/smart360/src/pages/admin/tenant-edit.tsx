@@ -61,6 +61,7 @@ import {
   tenantSavePayload,
 } from "@/lib/tenant-publication-flow";
 import { HostOnboardingReviewTrigger, HostOnboardingReviewPanel } from "@/components/admin/host-onboarding-review";
+import { GuideEditorAgent } from "@/components/admin/guide-editor-agent";
 import { adminPlaceTargetTab } from "@/lib/manual-pin-feedback";
 import { SkeletonAlignmentAction, DistanceBackfillAction } from "@/components/admin/skeleton-alignment-action";
 import { EmergencyContactsEditor } from "@/components/admin/emergency-contacts-editor";
@@ -1048,6 +1049,10 @@ export default function AdminTenantEdit() {
             )}
           </div>
 
+          <div className="flex shrink-0 items-start gap-2">
+          {permissions.canReviewOnboarding && <div className="shrink-0" data-testid="guide-editor-agent">
+            <GuideEditorAgent tenantId={tenant.id} onReview={() => setActiveTab("onboarding")} />
+          </div>}
           {activeTab !== "obvestila" && <div className="flex shrink-0 flex-col items-end gap-1">
             {permissions.canPublish && <Button
               data-testid="button-publish-changes"
@@ -1080,6 +1085,7 @@ export default function AdminTenantEdit() {
               </p>
             )}
           </div>}
+          </div>
         </header>
 
         {/* SCROLLABLE VIEW */}

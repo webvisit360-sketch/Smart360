@@ -40,3 +40,13 @@ test("concierge hides access controls but keeps welcome sending and standalone h
   assert.match(hostPanel, /dobrodošlica brez dostopa/);
   assert.match(hostPanel, /row-welcome-history-/);
 });
+test("guide editor hosts the operator-only building agent without direct guide writes", () => {
+  const edit = readFileSync(new URL("../pages/admin/tenant-edit.tsx", import.meta.url), "utf8");
+  assert.match(edit, /permissions\.canReviewOnboarding && <div className="shrink-0" data-testid="guide-editor-agent">/);
+  assert.match(edit, /onReview=\{\(\) => setActiveTab\("onboarding"\)\}/);
+  const agent = readFileSync(new URL("../components/admin/guide-editor-agent.tsx", import.meta.url), "utf8");
+  // A submitted round is reopened only on explicit confirmation.
+  assert.match(agent, /latest\?\.status === "submitted"/);
+  assert.match(agent, /button-guide-agent-reopen/);
+  assert.doesNotMatch(agent, /transfer/i);
+});
