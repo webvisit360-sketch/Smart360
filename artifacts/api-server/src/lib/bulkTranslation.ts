@@ -14,8 +14,8 @@ import { calculateCreatorC1Cost } from "./creatorC1";
 
 export const BULK_TRANSLATION_MODEL = "gpt-5.6-terra";
 /** One model call: at most this many rows and roughly this many source characters. */
-export const BULK_BATCH_ROWS = 40;
-const BULK_BATCH_CHARS = 12_000;
+export const BULK_BATCH_ROWS = 20;
+const BULK_BATCH_CHARS = 6_000;
 
 export type BulkProposal = Pick<KeyEntry, "key" | "model" | "recordId" | "field" | "source" | "rich"> & { value: string };
 export type BulkPreview = {

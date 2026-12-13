@@ -3,8 +3,8 @@
 // operater predlogov ne pregleda in klikne »Shrani izbrane«.
 import { useState } from "react";
 import {
+  confirmMachineTranslations,
   previewMachineTranslations,
-  useConfirmMachineTranslations,
   type MachineTranslationProposal,
 } from "@workspace/api-client-react";
 import { AdminButton as Button } from "@/components/ui/button";
@@ -14,6 +14,31 @@ import { mutationErrorMessage } from "@/lib/manual-pin-feedback";
 import { useDoneMarker } from "@/lib/use-done-marker";
 
 type Row = MachineTranslationProposal & { selected: boolean };
+
+// The API's JSON body limit is 100 kB; long rich-text bodies made one big save
+// fail with 413 (production, 13. 12. 2026). Save in chunks well under it.
+const SAVE_CHUNK_BYTES = 60_000;
+const SAVE_CHUNK_ROWS = 25;
+
+type SaveEntry = { model: string; recordId: string; field: string; source: string; value: string };
+
+export function chunkSaveEntries(entries: SaveEntry[]): SaveEntry[][] {
+  const chunks: SaveEntry[][] = [];
+  let current: SaveEntry[] = [];
+  let bytes = 0;
+  for (const entry of entries) {
+    const size = new TextEncoder().encode(JSON.stringify(entry)).length;
+    if (current.length > 0 && (current.length >= SAVE_CHUNK_ROWS || bytes + size > SAVE_CHUNK_BYTES)) {
+      chunks.push(current);
+      current = [];
+      bytes = 0;
+    }
+    current.push(entry);
+    bytes += size;
+  }
+  if (current.length) chunks.push(current);
+  return chunks;
+}
 
 export function BulkTranslatePanel({
   tenantId,
@@ -36,7 +61,8 @@ export function BulkTranslatePanel({
   const [error, setError] = useState("");
   const [remaining, setRemaining] = useState(0);
   const [costUsd, setCostUsd] = useState<number | null>(0);
-  const confirm = useConfirmMachineTranslations();
+  const [savingProgress, setSavingProgress] = useState<string | null>(null);
+  const confirm = { isPending: savingProgress !== null };
   const [savedNote, setSavedNote] = useState("");
   const selectedKey = (rows ?? []).filter((r) => r.selected).map((r) => [r.key, r.value]);
   const saved = useDoneMarker(selectedKey);
@@ -49,7 +75,13 @@ export function BulkTranslatePanel({
     try {
       do {
         setProgress(`Prevajam … pripravljenih ${collected.length} od ${Math.max(missingCount, collected.length)}`);
-        const batch = await previewMachineTranslations(tenantId, { lang, offset: collected.length });
+        let batch;
+        try {
+          batch = await previewMachineTranslations(tenantId, { lang, offset: collected.length });
+        } catch {
+          // One automatic retry: a single slow model batch must not stop the run.
+          batch = await previewMachineTranslations(tenantId, { lang, offset: collected.length });
+        }
         collected = [...collected, ...batch.proposals.map((p) => ({ ...p, selected: true }))];
         left = batch.remaining;
         setCostUsd((prev) => (prev === null || batch.cost.usd === null ? null : prev + batch.cost.usd));
@@ -91,22 +123,38 @@ export function BulkTranslatePanel({
 
   const selected = rows.filter((r) => r.selected);
   const saveKey = selectedKey;
-  const save = () => confirm.mutate(
-    { id: tenantId, data: { lang, entries: selected.map(({ model, recordId, field, source, value }) => ({ model, recordId, field, source, value })) } },
-    {
-      onSuccess: (report) => {
-        // Keep the review open with a white »done« button (owner, 13. 12. 2026)
-        // so it is obvious the save happened; »Zapri« closes the panel.
-        setError("");
-        saved.markDone(saveKey);
-        const skipped = report.skippedExisting + report.skippedChanged;
-        const message = `Shranjenih prevodov: ${report.set}${skipped ? ` · preskočenih (medtem prevedeno ali spremenjen izvirnik): ${skipped}` : ""}. Gostje jih vidijo po »Objavi spremembe«.`;
-        setSavedNote(message);
-        onSaved(message);
-      },
-      onError: (err) => setError(mutationErrorMessage(err) ?? "Shranjevanje ni uspelo."),
-    },
-  );
+  const save = async () => {
+    const entries = selected.map(({ model, recordId, field, source, value }) => ({ model, recordId, field, source, value }));
+    const chunks = chunkSaveEntries(entries);
+    const total = { set: 0, skipped: 0, sent: 0 };
+    setError("");
+    try {
+      for (const chunk of chunks) {
+        setSavingProgress(`Shranjujem … ${total.sent} od ${entries.length}`);
+        const report = await confirmMachineTranslations(tenantId, { lang, entries: chunk });
+        total.set += report.set;
+        total.skipped += report.skippedExisting + report.skippedChanged;
+        total.sent += chunk.length;
+      }
+    } catch (err) {
+      setSavingProgress(null);
+      if (total.sent > 0) {
+        // Drop already-saved rows so a retry sends only the rest.
+        const done = new Set(entries.slice(0, total.sent).map((e) => `${e.model}:${e.recordId}:${e.field}`));
+        setRows((current) => (current ?? []).filter((r) => !done.has(`${r.model}:${r.recordId}:${r.field}`)));
+        onSaved(`Shranjenih prevodov: ${total.set}. Ostale predloge shranite znova.`);
+      }
+      setError(`${mutationErrorMessage(err) ?? "Shranjevanje ni uspelo."} ${total.sent > 0 ? `Shranjenih je ${total.set}; preostale predloge ostanejo, kliknite »Shrani izbrane« znova.` : "Nič ni shranjeno; predlogi ostanejo, poskusite znova."}`);
+      return;
+    }
+    setSavingProgress(null);
+    // Keep the review open with a white »done« button (owner, 13. 12. 2026).
+    saved.markDone(saveKey);
+    const message = `Shranjenih prevodov: ${total.set}${total.skipped ? ` · preskočenih (medtem prevedeno ali spremenjen izvirnik): ${total.skipped}` : ""}. Gostje jih vidijo po »Objavi spremembe«.`;
+    setSavedNote(message);
+    onSaved(message);
+  };
+
 
   return (
     <div className="space-y-3 rounded-[14px] border border-[#157347] bg-white p-4 text-sm" data-testid="bulk-translate-review">
@@ -122,10 +170,10 @@ export function BulkTranslatePanel({
       {error && <p role="alert" className="rounded-[10px] border border-[#DD9A2B] px-3 py-2 text-[#68460A]">{error}</p>}
       {saved.done && savedNote && <p role="status" className="rounded-[10px] border border-[#157347] px-3 py-2 text-[#157347]">{savedNote}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" done={saved.done} disabled={running || confirm.isPending || selected.length === 0 || saved.done} onClick={save}
+        <Button size="sm" done={saved.done} disabled={running || confirm.isPending || selected.length === 0 || saved.done} onClick={() => void save()}
           data-help="Shrani izbrane predloge kot prevode v osnutek vodnika. Že obstoječih prevodov ne prepiše. Gostje jih vidijo po »Objavi spremembe«.">
           {confirm.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          {saved.done ? `Shranjeno (${selected.length})` : `Shrani izbrane (${selected.length})`}
+          {savingProgress ?? (saved.done ? `Shranjeno (${selected.length})` : `Shrani izbrane (${selected.length})`)}
         </Button>
         {remaining > 0 && !running && (
           <Button size="sm" variant="outline" onClick={() => void run(rows)}
