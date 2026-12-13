@@ -1289,7 +1289,10 @@ body[data-t="noc"] .lg2-detail-hero--ambient {
   z-index: 2;
   left: 0;
   right: 0;
-  bottom: 36px;
+  /* 10px above the sheet's initial top. Tall galleries (hero taller than the
+     photo reveal) otherwise hid the dots under the sheet (owner, 13. 12. 2026).
+     Equals the old `bottom: 36px` whenever the sheet starts at hero − 26px. */
+  top: calc(min(calc(var(--lg2-detail-hero-height) - 26px), var(--lg2-detail-photo-reveal)) - 16px);
   display: flex;
   align-items: center;
   justify-content: center;
