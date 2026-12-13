@@ -50,7 +50,7 @@ export async function movePlacements(itemIds: string[], target: { sectionKey: st
  * so the agent never receives two contradicting rules for the same thing.
  */
 export async function addImportLesson(input: {
-  kind: "placement" | "category";
+  kind: "placement" | "category" | "rule";
   subject: string;
   sectionKey: string;
   categoryKey: string | null;

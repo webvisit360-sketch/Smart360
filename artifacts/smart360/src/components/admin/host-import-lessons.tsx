@@ -23,7 +23,7 @@ export type ChatLesson = { subject: string; sectionKey: "stay" | "offer" | "expl
 
 type Lesson = {
   id: string;
-  kind: "placement" | "category";
+  kind: "placement" | "category" | "rule";
   subject: string;
   sectionKey: string;
   categoryLabel: string;
@@ -204,7 +204,9 @@ export function ImportLessonsPanel({ tenantId }: { tenantId: string }) {
       {lessons.map((lesson) => <li key={lesson.id} className="flex items-start gap-2 rounded-[8px] border border-[#E8EBE6] px-3 py-2" data-testid="import-lesson">
         <div className="min-w-0 flex-1">
           <p className="break-words text-[#121A14]">
-            {lesson.kind === "category" ? "Kategorija se je izkazala za koristno: " : ""}»{lesson.subject}« → {SECTION_LABELS[lesson.sectionKey] ?? lesson.sectionKey} › {lesson.categoryLabel}
+            {lesson.kind === "rule"
+              ? <>Pravilo: »{lesson.subject}«</>
+              : <>{lesson.kind === "category" ? "Kategorija se je izkazala za koristno: " : ""}»{lesson.subject}« → {SECTION_LABELS[lesson.sectionKey] ?? lesson.sectionKey} › {lesson.categoryLabel}</>}
           </p>
           <p className="text-xs text-[#66716A] mt-0.5 break-words">
             {SOURCE_LABELS[lesson.source]}{lesson.fromCategoryLabel ? ` · ne v »${lesson.fromCategoryLabel}«` : ""}{lesson.note ? ` · ${lesson.note}` : ""} · {new Date(lesson.createdAt).toLocaleDateString("sl-SI")}

@@ -7,6 +7,7 @@ import { getHostOnboardingQueryKey, getOwnerOnboardingQueryKey } from "@/hooks/u
 import { HostImportChat, type ChatMessage } from "./host-import-chat";
 import { HostImportUpdate } from "./host-import-update";
 import { CategoryProposalList, ImportLessonsPanel, type CategoryProposal } from "./host-import-lessons";
+import { GuideCommandPanel } from "./guide-command-panel";
 
 type Line = { what: string; where?: string; reason?: string };
 type ImportReport = {
@@ -50,12 +51,15 @@ function ReportList({ title, rows, tone }: { title: string; rows: Line[]; tone: 
  * `label` / `beforeOpen` / `onReview` let the guide editor host the same agent
  * (owner, Dec 2026: »agent mora biti tudi v okolju vodnika«). The agent still
  * writes only the form package; the guide changes via »Prenesi v vodnik«.
+ * `commandMode` (guide editor only) adds »Ukaz«: direct, double-confirmed
+ * changes to this guide's draft (owner, 13. 12. 2026).
  */
-export function HostMaterialImport({ tenantId, label = "Uvozni agent", beforeOpen, onReview }: {
+export function HostMaterialImport({ tenantId, label = "Uvozni agent", beforeOpen, onReview, commandMode = false }: {
   tenantId: string;
   label?: string;
   beforeOpen?: () => Promise<boolean>;
   onReview?: () => void;
+  commandMode?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -67,7 +71,7 @@ export function HostMaterialImport({ tenantId, label = "Uvozni agent", beforeOpe
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [lastReport, setLastReport] = useState<ImportReport | null>(null);
-  const [tab, setTab] = useState<"import" | "update" | "chat" | "lessons">("import");
+  const [tab, setTab] = useState<"command" | "import" | "update" | "chat" | "lessons">(commandMode ? "command" : "import");
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const textInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
@@ -78,7 +82,7 @@ export function HostMaterialImport({ tenantId, label = "Uvozni agent", beforeOpe
       setOpening(true);
       try { if (!(await beforeOpen())) return; } finally { setOpening(false); }
     }
-    reset(); setTab("import"); setChat([]); setLastReport(null); setOpen(true);
+    reset(); setTab(commandMode ? "command" : "import"); setChat([]); setLastReport(null); setOpen(true);
   };
   const reset = () => {
     setText(""); setUrls(""); setTexts([]); setImages([]); setError(null); setReport(null);
@@ -129,24 +133,26 @@ export function HostMaterialImport({ tenantId, label = "Uvozni agent", beforeOpe
     <Dialog open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Uvozni agent</DialogTitle>
+          <DialogTitle>{commandMode ? "Agent" : "Uvozni agent"}</DialogTitle>
           <DialogDescription>
-            Prilepite besedila in spletne povezave ali naložite PDF-je, GPX, fotografije, videe in posnetke zaslona. Agent prebere besedilo, strani PDF in spletne strani, izbere fotografije in poti GPX ter vse razporedi v ustrezne kategorije obrazca. Izpolnjenih polj uvoz ne prepiše in v vodnik ne piše. Za dvojnik drugega vodnika uporabite »Posodobi podatke«: tam agent po vaši potrditvi prepiše navedeno.
+            {tab === "command" ? "Povejte agentu, kaj naj naredi v tem vodniku. Agent pripravi načrt, spremembe pa izvede šele po vaši dvojni potrditvi neposredno v osnutek vodnika (gostje jih vidijo po Objavi)." : <>Prilepite besedila in spletne povezave ali naložite PDF-je, GPX, fotografije, videe in posnetke zaslona. Agent prebere besedilo, strani PDF in spletne strani, izbere fotografije in poti GPX ter vse razporedi v ustrezne kategorije obrazca. Izpolnjenih polj uvoz ne prepiše in v vodnik ne piše. Za dvojnik drugega vodnika uporabite »Posodobi podatke«: tam agent po vaši potrditvi prepiše navedeno.</>}
           </DialogDescription>
         </DialogHeader>
-        {onReview && <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E8EBE6] bg-[#F4F6F2] px-3 py-2 text-sm" data-testid="guide-agent-review-hint">
+        {onReview && tab !== "command" && <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E8EBE6] bg-[#F4F6F2] px-3 py-2 text-sm" data-testid="guide-agent-review-hint">
           <span className="text-[#66716A]">Vse, kar agent pripravi, pregledate in z »Prenesi v vodnik« prenesete v vodnik.</span>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => { setOpen(false); onReview(); }} data-testid="button-guide-agent-review">Pregled in prenos</Button>
         </div>}
 
         <div role="tablist" aria-label="Način" className="flex rounded-[10px] border border-[#E8EBE6] bg-[#F4F6F2] p-1 text-sm">
-          {([["import", "Uvoz gradiva"], ["update", "Posodobi podatke"], ["chat", "Vprašaj agenta"], ["lessons", "Izkušnje"]] as const).map(([key, label]) => <button
+          {([...(commandMode ? [["command", "Ukaz"]] as const : []), ["import", "Uvoz gradiva"], ["update", "Posodobi podatke"], ["chat", "Vprašaj agenta"], ["lessons", "Izkušnje"]] as const).map(([key, label]) => <button
             key={key} type="button" role="tab" aria-selected={tab === key} disabled={busy}
             onClick={() => setTab(key)}
             className={`flex-1 rounded-[8px] px-3 py-1.5 font-semibold ${tab === key ? "bg-white text-[#121A14] shadow-sm" : "text-[#66716A]"}`}
             data-testid={`tab-import-${key}`}
           >{label}</button>)}
         </div>
+
+        {tab === "command" && <GuideCommandPanel tenantId={tenantId} onClose={() => setOpen(false)} />}
 
         {tab === "update" && <HostImportUpdate tenantId={tenantId} />}
 

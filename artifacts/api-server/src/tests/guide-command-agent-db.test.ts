@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { once } from "node:events";
+import test from "node:test";
+import sharp from "sharp";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import {
+  adminSessionsTable, categoriesTable, db, hostImportLessonsTable, itemsTable, mediaTable, sectionsTable,
+} from "@workspace/db";
+import app from "../app";
+import { ensureRowLevelSecurity } from "../lib/rls";
+import { setGuideCommandModelForTests } from "../lib/guideCommandModel";
+import type { ModelOp, ModelPlan } from "../lib/guideCommandPlan";
+import { ObjectStorageService, objectStorageClient } from "../lib/objectStorage";
+import { cleanupCanonicalOnboardingFixture, createCanonicalOnboardingFixture } from "./helpers/canonicalOnboardingFixture";
+
+const sha256 = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
+const blank: ModelOp = {
+  op: "", ref: "", targetId: "", parentId: "", parentRef: "", sourceId: "",
+  title: "", body: "", layout: "", asset: -1, withMedia: false, rule: "",
+};
+const op = (fields: Partial<ModelOp>): ModelOp => ({ ...blank, ...fields });
+
+async function deleteMediaObjects(urls: string[]) {
+  const path = new ObjectStorageService().getPublicObjectSearchPaths()[0]!.replace(/^\/|\/$/g, "").split("/");
+  const bucket = objectStorageClient.bucket(path.shift()!);
+  const prefix = path.join("/");
+  for (const url of urls) {
+    const [, , , kind, slug, name] = url.split("/");
+    for (const width of kind === "img" ? ["200", "620", "1400"] : ["video"]) {
+      await bucket.file(`${prefix}/media/${slug}/${width}/${name}`).delete({ ignoreNotFound: true }).catch(() => undefined);
+    }
+  }
+}
+
+test("guide command agent stages a plan and executes only confirmed, guide-owned operations", async (context) => {
+  assert.notEqual(process.env.NODE_ENV, "production");
+  if (!process.env.DATABASE_URL) {
+    context.skip("development database is unavailable");
+    return;
+  }
+  await ensureRowLevelSecurity();
+  const a = await createCanonicalOnboardingFixture();
+  const b = await createCanonicalOnboardingFixture();
+  const ownerToken = crypto.randomBytes(32).toString("base64url");
+  const [session] = await db.insert(adminSessionsTable).values({
+    tokenHash: sha256(ownerToken), expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+  }).returning({ id: adminSessionsTable.id });
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const ruleText = `Fotografije plaž vedno v Kopanje ${a.marker}`;
+  const createdUrls: string[] = [];
+  context.after(async () => {
+    setGuideCommandModelForTests(null);
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await db.delete(adminSessionsTable).where(eq(adminSessionsTable.id, session!.id));
+    await db.delete(hostImportLessonsTable).where(eq(hostImportLessonsTable.subject, ruleText));
+    await deleteMediaObjects(createdUrls);
+    await cleanupCanonicalOnboardingFixture(a);
+    await cleanupCanonicalOnboardingFixture(b);
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const base = (tenantId: string) => `http://127.0.0.1:${address.port}/api/admin/tenants/${tenantId}/agent/command`;
+  const cookie = `__Host-s360_admin=${ownerToken}`;
+
+  const [welcomeCategory] = await db.select({ sectionId: categoriesTable.sectionId }).from(categoriesTable)
+    .where(eq(categoriesTable.id, a.categoryIds["welcome"]!));
+
+  let plan: ModelPlan = { summary: "", operations: [], notes: [] };
+  let seenUser = "";
+  setGuideCommandModelForTests(async (input) => {
+    seenUser = input.user;
+    return { content: plan, inputTokens: 10, outputTokens: 5, costUsd: 0.001 };
+  });
+
+  // Hosts never reach the command agent.
+  const hostForm = new FormData();
+  hostForm.append("text", "x");
+  const host = await fetch(`${base(a.tenantId)}/preview`, { method: "POST", headers: { cookie: a.hostSessionCookie }, body: hostForm });
+  assert.ok([403, 404].includes(host.status), String(host.status));
+
+  plan = {
+    summary: "Nova podstran s kategorijo in vnosom",
+    notes: [],
+    operations: [
+      op({ op: "create_section", ref: "s1", title: "Vinske kleti" }),
+      op({ op: "create_category", ref: "c1", parentRef: "s1", title: "Kleti", layout: "poi" }),
+      op({ op: "create_item", ref: "i1", parentRef: "c1", title: "Klet Brič", body: "Degustacija vin.\n\nOdprto ob sobotah." }),
+      op({ op: "add_media", parentRef: "i1", asset: 1 }),
+      op({ op: "create_item", ref: "i2", parentId: a.categoryIds["welcome"]!, title: "Ne izbran" }),
+      op({ op: "trash_item", targetId: a.itemIds.house }),
+      op({ op: "trash_item", targetId: b.itemIds.house }), // foreign guide: rejected
+      op({ op: "create_item", ref: "i3", parentId: b.categoryIds["welcome"]!, title: "Tuji" }), // rejected
+      op({ op: "remember", rule: ruleText }),
+    ],
+  };
+  const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#3B78DC" } }).png().toBuffer();
+  const form = new FormData();
+  form.append("text", "Ustvari podstran Vinske kleti …");
+  form.append("files", new Blob([png], { type: "image/png" }), "Klet Brič.png");
+  const preview = await fetch(`${base(a.tenantId)}/preview`, { method: "POST", headers: { cookie }, body: form });
+  assert.equal(preview.status, 200, await preview.clone().text());
+  const previewBody = await preview.json() as { planId: string; rejected: string[]; operations: Array<{ index: number; op: string; danger: boolean; dependsOn: number[] }> };
+  assert.equal(previewBody.operations.length, 7);
+  assert.equal(previewBody.rejected.length, 2);
+  assert.ok(seenUser.includes(a.itemIds.house), "the model sees the target guide tree");
+  assert.ok(!seenUser.includes(b.itemIds.house), "an unmentioned guide's tree is not sent");
+  assert.deepEqual(previewBody.operations.find((row) => row.op === "add_media")!.dependsOn, [2]);
+  assert.equal(previewBody.operations.find((row) => row.op === "trash_item")!.danger, true);
+  // Nothing written by preview.
+  assert.equal((await db.select().from(sectionsTable).where(and(eq(sectionsTable.tenantId, a.tenantId), eq(sectionsTable.title, "Vinske kleti")))).length, 0);
+
+  // Confirm everything except "Ne izbran".
+  const chosen = previewBody.operations.filter((row) => row.index !== 4).map((row) => row.index);
+  const confirm = await fetch(`${base(a.tenantId)}/confirm`, {
+    method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ planId: previewBody.planId, operations: chosen }),
+  });
+  assert.equal(confirm.status, 200);
+  const { results } = await confirm.json() as { results: Array<{ ok: boolean; label: string; message: string | null }> };
+  assert.ok(results.every((row) => row.ok), JSON.stringify(results));
+  const [section] = await db.select().from(sectionsTable).where(and(eq(sectionsTable.tenantId, a.tenantId), eq(sectionsTable.title, "Vinske kleti")));
+  assert.ok(section);
+  const [category] = await db.select().from(categoriesTable).where(eq(categoriesTable.sectionId, section.id));
+  assert.equal(category!.label, "Kleti");
+  assert.equal(category!.layout, "poi");
+  const [item] = await db.select().from(itemsTable).where(eq(itemsTable.categoryId, category!.id));
+  assert.equal(item!.title, "Klet Brič");
+  assert.equal(item!.body, "<p>Degustacija vin.</p><p>Odprto ob sobotah.</p>");
+  const media = await db.select().from(mediaTable).where(eq(mediaTable.itemId, item!.id));
+  assert.equal(media.length, 1);
+  assert.match(media[0]!.url, new RegExp(`^/api/storage/img/${a.tenantSlug}/`));
+  createdUrls.push(media[0]!.url);
+  const [house] = await db.select().from(itemsTable).where(eq(itemsTable.id, a.itemIds.house));
+  assert.ok(house!.deletedAt, "trash is a soft delete");
+  const [foreignHouse] = await db.select().from(itemsTable).where(eq(itemsTable.id, b.itemIds.house));
+  assert.equal(foreignHouse!.deletedAt, null);
+  assert.equal((await db.select().from(itemsTable).where(and(eq(itemsTable.title, "Ne izbran"), eq(itemsTable.categoryId, a.categoryIds["welcome"]!)))).length, 0);
+  assert.equal((await db.select().from(hostImportLessonsTable).where(and(eq(hostImportLessonsTable.subject, ruleText), eq(hostImportLessonsTable.kind, "rule")))).length, 1);
+  void welcomeCategory;
+
+  // The staged plan executes once only.
+  const again = await fetch(`${base(a.tenantId)}/confirm`, {
+    method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ planId: previewBody.planId, operations: chosen }),
+  });
+  assert.equal(again.status, 409);
+
+  // Guide B copies the new item (with its photo) and the whole category from guide A.
+  const [bWelcome] = await db.select({ sectionId: categoriesTable.sectionId }).from(categoriesTable).where(eq(categoriesTable.id, b.categoryIds["welcome"]!));
+  plan = {
+    summary: "Kopiranje iz drugega vodnika",
+    notes: [],
+    operations: [
+      op({ op: "copy_item", sourceId: item!.id, parentId: b.categoryIds["welcome"]!, withMedia: true }),
+      op({ op: "copy_category", sourceId: category!.id, parentId: bWelcome!.sectionId }),
+      op({ op: "copy_item", sourceId: a.itemIds.house, parentId: b.categoryIds["welcome"]! }), // trashed source: rejected
+    ],
+  };
+  const copyForm = new FormData();
+  copyForm.append("text", "Kopiraj Klet Brič");
+  const copyPreview = await fetch(`${base(b.tenantId)}/preview`, { method: "POST", headers: { cookie }, body: copyForm });
+  assert.equal(copyPreview.status, 200);
+  const copyBody = await copyPreview.json() as { planId: string; rejected: string[]; operations: Array<{ index: number }> };
+  assert.equal(copyBody.operations.length, 2);
+  assert.equal(copyBody.rejected.length, 1);
+  // A plan staged for guide B cannot be executed through guide A.
+  const wrongGuide = await fetch(`${base(a.tenantId)}/confirm`, {
+    method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ planId: copyBody.planId, operations: [0, 1] }),
+  });
+  assert.equal(wrongGuide.status, 404);
+  const copyPreview2 = await fetch(`${base(b.tenantId)}/preview`, { method: "POST", headers: { cookie }, body: copyForm });
+  const copyBody2 = await copyPreview2.json() as { planId: string };
+  const copyConfirm = await fetch(`${base(b.tenantId)}/confirm`, {
+    method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ planId: copyBody2.planId, operations: [0, 1] }),
+  });
+  assert.equal(copyConfirm.status, 200);
+  const copyResults = (await copyConfirm.json() as { results: Array<{ ok: boolean }> }).results;
+  assert.ok(copyResults.every((row) => row.ok), JSON.stringify(copyResults));
+  const copies = await db.select().from(itemsTable)
+    .innerJoin(categoriesTable, eq(itemsTable.categoryId, categoriesTable.id))
+    .innerJoin(sectionsTable, eq(categoriesTable.sectionId, sectionsTable.id))
+    .where(and(eq(sectionsTable.tenantId, b.tenantId), eq(itemsTable.title, "Klet Brič"), isNull(itemsTable.deletedAt)));
+  assert.equal(copies.length, 2, "item copy + category copy");
+  const copiedMedia = await db.select().from(mediaTable).where(inArray(mediaTable.itemId, copies.map((row) => row.items.id)));
+  assert.equal(copiedMedia.length, 2);
+  for (const row of copiedMedia) {
+    createdUrls.push(row.url);
+    assert.match(row.url, new RegExp(`^/api/storage/img/${b.tenantSlug}/`), "copies own isolated files");
+    assert.notEqual(row.url, media[0]!.url);
+  }
+  // Source guide untouched.
+  assert.equal((await db.select().from(mediaTable).where(eq(mediaTable.itemId, item!.id))).length, 1);
+});

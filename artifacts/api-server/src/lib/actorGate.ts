@@ -210,6 +210,10 @@ export const ADMIN_ROUTE_REGISTRY: RouteSpec[] = [
   // the events' own descriptions. Operator only (owner, Dec 2026).
   { method: "post", path: "/admin/tenants/:id/events/dates-from-text", binding: OWNER },
   { method: "post", path: "/admin/tenants/:id/events/dates-from-text/confirm", binding: OWNER },
+  // Guide command agent (owner, 13. 12. 2026): preview stages a plan, confirm
+  // executes the operator-selected operations on this guide's draft.
+  { method: "post", path: "/admin/tenants/:id/agent/command/preview", binding: OWNER },
+  { method: "post", path: "/admin/tenants/:id/agent/command/confirm", binding: OWNER },
   { method: "get", path: "/admin/tenants/:id/media-check", binding: OWNER },
   { method: "post", path: "/admin/creator/origin-preview", binding: OWNER },
   { method: "post", path: "/admin/tenants/:id/creator/origin", binding: OWNER },

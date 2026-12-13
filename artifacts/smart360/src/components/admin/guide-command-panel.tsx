@@ -1,0 +1,241 @@
+import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, FileText, Link2, Loader2, Send, XCircle } from "lucide-react";
+import { AdminButton as Button } from "@/components/ui/button";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { refreshTenantAfterAdminWrite } from "@/lib/tenant-publication-state";
+
+/**
+ * »Ukaz« — tell the agent what to do in this guide (owner, 13. 12. 2026;
+ * operator only). The agent prepares a plan; nothing changes until the
+ * operator ticks the operations and confirms a second time. Changes go to the
+ * guide draft (guests see them after Objava); deletions go to the trash.
+ */
+
+type Operation = {
+  index: number;
+  op: string;
+  label: string;
+  detail: string | null;
+  danger: boolean;
+  dependsOn: number[];
+};
+type Line = { what: string; where?: string; reason?: string };
+type Preview = {
+  planId: string | null;
+  summary: string;
+  notes: string[];
+  rejected: string[];
+  operations: Operation[];
+  read: Line[];
+  skipped: Line[];
+  cost: { inputTokens: number; outputTokens: number; usd: number | null };
+};
+type Result = { index: number; label: string; ok: boolean; message: string | null };
+
+const MAX_FILES = 30;
+const WARN = "#DD9A2B";
+
+function previewError(status: number): string {
+  if (status === 400) return "Ukaza ali prilog ni bilo mogoče prebrati (največ 30 datotek, do 100 MB na datoteko).";
+  if (status === 404) return "Vodnik ni na voljo.";
+  return "Agent ni pripravil načrta. Poskusite znova.";
+}
+
+export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [text, setText] = useState("");
+  const [urls, setUrls] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [confirming, setConfirming] = useState(false);
+  const [results, setResults] = useState<Result[] | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const reset = () => {
+    setText(""); setUrls(""); setFiles([]); setError(null); setPreview(null); setSelected(new Set()); setResults(null);
+  };
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const body = new FormData();
+      body.append("text", text);
+      if (urls.trim()) body.append("urls", urls);
+      files.forEach((file) => body.append("files", file, file.name));
+      const res = await fetch(`/api/admin/tenants/${tenantId}/agent/command/preview`, { method: "POST", body, credentials: "include" });
+      if (!res.ok) { setError(previewError(res.status)); return; }
+      const next = await res.json() as Preview;
+      setPreview(next);
+      setSelected(new Set(next.operations.map((op) => op.index)));
+    } catch {
+      setError("Povezava ni uspela. Poskusite znova.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // An operation whose parent is not selected cannot run either.
+  const effective = (() => {
+    const out = new Set<number>();
+    for (const op of preview?.operations ?? []) {
+      if (selected.has(op.index) && op.dependsOn.every((dep) => out.has(dep))) out.add(op.index);
+    }
+    return out;
+  })();
+  const deletions = (preview?.operations ?? []).filter((op) => op.danger && effective.has(op.index)).length;
+
+  const toggle = (index: number) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(index)) next.delete(index); else next.add(index);
+    return next;
+  });
+
+  const execute = async () => {
+    if (!preview?.planId) return;
+    setConfirming(false);
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/tenants/${tenantId}/agent/command/confirm`, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ planId: preview.planId, operations: [...effective] }),
+      });
+      if (res.status === 409) { setError("Načrt je potekel ali je bil že izveden. Ukaz pošljite znova."); return; }
+      if (!res.ok) { setError("Izvedba ni uspela. Preverite vodnik in poskusite znova."); return; }
+      const body = await res.json() as { results: Result[] };
+      setResults(body.results);
+      await refreshTenantAfterAdminWrite(queryClient, tenantId);
+      void queryClient.invalidateQueries();
+    } catch {
+      setError("Povezava ni uspela. Stanje vodnika preverite pred ponovnim poskusom.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const errorBox = error && <p role="alert" className="text-sm rounded-[10px] border px-3 py-2 text-[#121A14]" style={{ borderColor: WARN }}>{error}</p>;
+
+  if (results) {
+    const ok = results.filter((r) => r.ok).length;
+    return <div className="space-y-3" data-testid="command-report">
+      <p className="text-sm text-[#121A14]">Izvedeno: <strong>{ok}</strong> od {results.length}. Spremembe so v osnutku vodnika; gostje jih vidijo po Objavi.</p>
+      <ul className="space-y-1.5 text-sm">
+        {results.map((row) => <li key={row.index} className="flex items-start gap-2 rounded-[8px] border px-3 py-2" style={{ borderColor: row.ok ? "#E8EBE6" : WARN }}>
+          {row.ok ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-[#157347]" /> : <XCircle className="w-4 h-4 mt-0.5 shrink-0" style={{ color: WARN }} />}
+          <span className="min-w-0 break-words">{row.label}{row.message && <span className="block text-xs text-[#66716A]">{row.message}</span>}</span>
+        </li>)}
+      </ul>
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" onClick={reset} data-help="Počisti poročilo in napiši nov ukaz za ta vodnik.">Nov ukaz</Button>
+        <Button onClick={onClose} data-help="Zapre okno agenta.">Zapri</Button>
+      </div>
+    </div>;
+  }
+
+  if (preview) {
+    return <div className="space-y-3" data-testid="command-preview">
+      <p className="text-sm text-[#121A14] break-words">{preview.summary}</p>
+      {[...preview.notes, ...preview.rejected].length > 0 && <ul className="space-y-1 text-sm">
+        {[...preview.notes, ...preview.rejected].map((note, i) => <li key={i} className="rounded-[8px] border px-3 py-2 break-words" style={{ borderColor: WARN }}>{note}</li>)}
+      </ul>}
+      {preview.operations.length === 0
+        ? <p className="text-sm text-[#66716A]">Agent ni predlagal nobene spremembe. Ukaz dopolnite in ga pošljite znova.</p>
+        : <ul className="space-y-1.5 text-sm" aria-label="Predlagane spremembe">
+          {preview.operations.map((op) => {
+            const blocked = selected.has(op.index) && !effective.has(op.index);
+            return <li key={op.index}>
+              <label className="flex items-start gap-2 rounded-[8px] border px-3 py-2 cursor-pointer" style={{ borderColor: op.danger ? WARN : "#E8EBE6" }} data-testid="command-operation">
+                <input type="checkbox" className="mt-1 accent-[#157347]" checked={selected.has(op.index)} disabled={busy} onChange={() => toggle(op.index)}
+                  data-help={op.danger ? "Označeno: element se po potrditvi premakne v koš (obnovljivo 30 dni)." : "Označite spremembe, ki naj jih agent izvede."} />
+                <span className="min-w-0 break-words">
+                  <span style={op.danger ? { color: WARN, fontWeight: 600 } : undefined}>{op.label}</span>
+                  {op.detail && <span className="block text-xs text-[#66716A]">{op.detail}</span>}
+                  {blocked && <span className="block text-xs" style={{ color: WARN }}>Ne bo izvedeno: nadrejena sprememba ni izbrana.</span>}
+                </span>
+              </label>
+            </li>;
+          })}
+        </ul>}
+      {[...preview.read, ...preview.skipped].length > 0 && <details className="text-xs text-[#66716A]">
+        <summary className="cursor-pointer">Prebrano in preskočeno ({preview.read.length + preview.skipped.length})</summary>
+        <ul className="mt-1 space-y-0.5">
+          {preview.read.map((row, i) => <li key={`r${i}`} className="break-words">Prebrano: {row.what}</li>)}
+          {preview.skipped.map((row, i) => <li key={`s${i}`} className="break-words">Preskočeno: {row.what} — {row.reason}</li>)}
+        </ul>
+      </details>}
+      <p className="text-xs text-[#66716A]">Strošek: {preview.cost.usd === null ? "ni sporočen" : `${preview.cost.usd.toFixed(4)} USD`}</p>
+      {errorBox}
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" disabled={busy} onClick={() => { setPreview(null); setError(null); }} data-help="Nazaj na ukaz; nič se ne spremeni.">Nazaj</Button>
+        <Button disabled={busy || !preview.planId || effective.size === 0} onClick={() => setConfirming(true)} data-testid="button-command-execute"
+          data-help="Izvede označene spremembe v osnutku vodnika. Pred izvedbo še enkrat vpraša za potrditev.">
+          {busy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Izvedi izbrane ({effective.size})
+        </Button>
+      </div>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent data-testid="dialog-command-confirm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Izvedem {effective.size} {effective.size === 1 ? "spremembo" : effective.size === 2 ? "spremembi" : effective.size <= 4 ? "spremembe" : "sprememb"}{deletions ? ` (od tega ${deletions} ${deletions === 1 ? "brisanje" : deletions === 2 ? "brisanji" : deletions <= 4 ? "brisanja" : "brisanj"})` : ""}?</AlertDialogTitle>
+            <AlertDialogDescription className="space-y-2 text-left">
+              <span className="block">Spremembe se zapišejo v osnutek vodnika. Gostje jih vidijo šele po objavi.</span>
+              {deletions > 0 && <span className="block font-semibold" style={{ color: WARN }}>Izbrisani elementi gredo v koš in jih lahko obnovite 30 dni.</span>}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Prekliči</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void execute()} data-testid="button-command-confirm">Izvedi</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>;
+  }
+
+  return <div className="space-y-4" data-testid="command-input">
+    <textarea
+      value={text}
+      onChange={(event) => setText(event.target.value)}
+      placeholder={"Npr. »Ustvari kategorijo Vinske kleti v Okolici in vanjo dodaj priložene fotografije« ali »Kopiraj vnos Plaža Simonov zaliv iz vodnika Meli Pu v Kopanje« ali »Izbriši kategorijo Kolesarjenje«."}
+      className="w-full min-h-[140px] rounded-[10px] border border-[#E8EBE6] bg-white p-3 text-sm text-[#121A14] focus:outline-none focus:ring-2 focus:ring-[#157347]/30"
+      data-testid="input-command-text"
+      disabled={busy}
+    />
+    <label className="block">
+      <span className="flex items-center gap-1.5 text-sm font-medium text-[#121A14]"><Link2 className="w-4 h-4" />Spletne povezave</span>
+      <textarea value={urls} onChange={(event) => setUrls(event.target.value)} disabled={busy}
+        placeholder="https://… (ena povezava na vrstico, največ 5)"
+        className="mt-1.5 w-full min-h-[60px] rounded-[10px] border border-[#E8EBE6] bg-white p-3 text-sm text-[#121A14] focus:outline-none focus:ring-2 focus:ring-[#157347]/30"
+        data-testid="input-command-urls" />
+    </label>
+    <div className="flex flex-wrap gap-2">
+      <input ref={fileInput} type="file" multiple accept="image/*,video/*,.pdf,application/pdf" className="hidden" data-testid="input-command-files"
+        onChange={(event) => { const list = Array.from(event.target.files ?? []); setFiles((prev) => [...prev, ...list].slice(0, MAX_FILES)); event.target.value = ""; }} />
+      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => fileInput.current?.click()}
+        data-help="Priložite fotografije (JPG, PNG …), videe ali PDF-je. V ukazu povejte, kam naj jih agent umesti.">
+        <FileText className="w-4 h-4 mr-2" />Fotografije, videi, PDF
+      </Button>
+    </div>
+    {files.length > 0 && <ul className="flex flex-wrap gap-2" aria-label="Priložene datoteke">
+      {files.map((file, index) => <li key={index} className="flex items-center gap-1 rounded-full border border-[#E8EBE6] bg-[#F4F6F2] pl-3 pr-1 py-1 text-xs text-[#121A14] max-w-full">
+        <span className="truncate max-w-[220px]">{file.name}</span>
+        <button type="button" aria-label={`Odstrani ${file.name}`} disabled={busy} onClick={() => setFiles((prev) => prev.filter((_, i) => i !== index))}
+          className="rounded-full p-1 hover:bg-white" data-help="Odstrani to prilogo iz ukaza.">×</button>
+      </li>)}
+    </ul>}
+    <p className="text-xs text-[#66716A]">Agent lahko ustvari ali izbriše podstrani, kategorije in vnose, uredi naslov in besedilo vnosa, doda priložene fotografije in videe ter kopira vnose, kategorije in fotografije iz drugih vodnikov (vodnik imenujte v ukazu). Iz PDF-ja vzame besedilo in fotografije; PDF kot datoteka ne gre v vodnik. Najprej pokaže načrt, spremembe izvede šele po vaši dvojni potrditvi. Pravilo za prihodnje delo mu povejte z »Zapomni si: …«.</p>
+    {errorBox}
+    <div className="flex justify-end">
+      <Button onClick={() => void submit()} disabled={busy || !text.trim()} data-testid="button-command-preview"
+        data-help="Agent prebere ukaz in priloge ter pripravi načrt sprememb. V vodnik še nič ne zapiše.">
+        {busy ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}{busy ? "Pripravljam načrt …" : "Pripravi načrt"}
+      </Button>
+    </div>
+  </div>;
+}

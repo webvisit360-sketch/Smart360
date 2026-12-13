@@ -19,6 +19,7 @@ import enquiriesRouter from "./enquiries";
 import gpxRouter from "./gpx";
 import smartxstayImportRouter from "./adminSmartxstayImport";
 import adminEventDatesRouter from "./adminEventDates";
+import adminGuideCommandRouter from "./adminGuideCommand";
 import { adminGate, assertAdminRoutesClassified } from "../lib/actorGate";
 
 const router: IRouter = Router();
@@ -75,6 +76,7 @@ router.use(announcementsRouter);
 router.use(part5MeliPuCutoverRouter);
 router.use(smartxstayImportRouter);
 router.use(adminEventDatesRouter);
+router.use(adminGuideCommandRouter);
 
 // Boot-time exhaustiveness check: every /admin route must be classified in
 // the gate registry, or the server refuses to start (deny-by-default for new
