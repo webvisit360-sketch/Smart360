@@ -73,6 +73,18 @@ async function readError(response: Response): Promise<string> {
   }
 }
 
+// Readable reasons for stored delivery codes; unknown codes stay visible as-is.
+const MAIL_FAILURE_LABELS: Record<string, string> = {
+  sender_domain_unverified: "pošiljateljeva domena pri ponudniku Resend ni potrjena",
+  provider_unauthorized: "ponudnik je zavrnil poštni ključ",
+  missing_api_key: "poštni ključ ni nastavljen",
+  provider_rejected: "ponudnik je zavrnil pošiljanje",
+};
+function mailFailureLabel(code: string | null): string {
+  if (!code) return "napaka";
+  return MAIL_FAILURE_LABELS[code] ?? code;
+}
+
 export function HostInvitePanel({
   tenantId,
   managementMode,
@@ -296,8 +308,8 @@ export function HostInvitePanel({
                     return (
                       <div key={`${invite.createdAt}-${index}`} data-testid={`row-welcome-history-${index}`} className="rounded-[18px] border bg-muted/30 p-4 text-sm space-y-1">
                         <p className="font-bold">{invite.label}</p>
-                        <p>{invite.deliveryStatus === "accepted" ? "Gostitelju: sprejeto pri ponudniku" : `Gostitelju: ni uspelo (${invite.deliveryFailure ?? "napaka"})`}</p>
-                        <p>{invite.archiveStatus === "accepted" ? "Arhivska kopija: sprejeta pri ponudniku" : invite.archiveStatus === "failed" ? `Arhivska kopija: ni uspela (${invite.archiveFailure ?? "napaka"})` : "Arhivska kopija: ni bila poslana"}</p>
+                        <p>{invite.deliveryStatus === "accepted" ? "Gostitelju: sprejeto pri ponudniku" : `Gostitelju: ni uspelo (${mailFailureLabel(invite.deliveryFailure)})`}</p>
+                        <p>{invite.archiveStatus === "accepted" ? "Arhivska kopija: sprejeta pri ponudniku" : invite.archiveStatus === "failed" ? `Arhivska kopija: ni uspela (${mailFailureLabel(invite.archiveFailure)})` : "Arhivska kopija: ni bila poslana"}</p>
                         <time className="text-xs text-muted-foreground">{new Date(invite.createdAt).toLocaleString("sl-SI", { dateStyle: "medium", timeStyle: "short" })}</time>
                       </div>
                     );

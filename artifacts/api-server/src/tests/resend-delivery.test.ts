@@ -118,6 +118,21 @@ describe("direct Resend transport", () => {
     assert.doesNotMatch(JSON.stringify(result), /recipient|token|secret/);
   });
 
+  test("reports an unverified sending domain with a fixed code, not the raw message", async () => {
+    process.env["RESEND_API_KEY"] = "test-key";
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({ statusCode: 400, message: "The associated domain with your API key is not verified. Please, create a new API key with full access or with a verified domain." }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      );
+    const result = await deliverResend({});
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.error.code, "sender_domain_unverified");
+    assert.equal(result.error.httpStatus, 400);
+    assert.doesNotMatch(JSON.stringify(result), /associated|API key/);
+  });
+
   test("fails accepted responses that omit an id, including malformed JSON", async () => {
     process.env["RESEND_API_KEY"] = "test-key";
     globalThis.fetch = async () => new Response("<raw secret response>", { status: 200 });

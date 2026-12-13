@@ -32,7 +32,17 @@ export function resendConfigurationFailure(): ResendFailure | null {
     : failure("missing_api_key", "Poštni ključ ni nastavljen", null, "configuration");
 }
 
-function providerFailure(status: number, providerName: unknown): ResendFailure {
+function providerFailure(status: number, providerName: unknown, providerMessage: unknown = null): ResendFailure {
+  // Resend answers 400 without a `name` when the key's sending domain is not
+  // verified (seen in production, 13. 12. 2026). Only a fixed code is kept,
+  // never the raw provider text.
+  if (
+    typeof providerMessage === "string" &&
+    /domain/i.test(providerMessage) &&
+    /not verified/i.test(providerMessage)
+  ) {
+    return failure("sender_domain_unverified", "Pošiljateljeva domena pri ponudniku ni potrjena", status, "provider");
+  }
   const allowedName =
     typeof providerName === "string" &&
     ["validation_error", "missing_required_field", "invalid_parameter"].includes(providerName)
@@ -85,7 +95,9 @@ export async function deliverResend(
     if (!response.ok) {
       const providerName =
         payload && typeof payload === "object" && "name" in payload ? payload.name : null;
-      return providerFailure(response.status, providerName);
+      const providerMessage =
+        payload && typeof payload === "object" && "message" in payload ? payload.message : null;
+      return providerFailure(response.status, providerName, providerMessage);
     }
     const providerMessageId =
       payload && typeof payload === "object" && "id" in payload && typeof payload.id === "string"

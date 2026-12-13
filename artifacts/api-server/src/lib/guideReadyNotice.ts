@@ -121,6 +121,6 @@ export async function sendReadyNotice(input: ReadyInput & { recipient: string },
 export function readyError(result: ResendResult): string | null {
   if (result.ok) return null;
   // Never persist a provider-returned string. Codes below are fixed allowlisted categories.
-  const codes = new Set(["missing_api_key", "provider_unauthorized", "provider_forbidden", "provider_rate_limited", "validation_error", "missing_required_field", "invalid_parameter", "provider_rejected", "missing_message_id", "transport_timeout", "transport_error", "attachment_error", "sender_configuration"]);
+  const codes = new Set(["missing_api_key", "provider_unauthorized", "provider_forbidden", "provider_rate_limited", "validation_error", "missing_required_field", "invalid_parameter", "provider_rejected", "sender_domain_unverified", "missing_message_id", "transport_timeout", "transport_error", "attachment_error", "sender_configuration"]);
   return codes.has(result.error.code) ? result.error.code : "provider_rejected";
 }

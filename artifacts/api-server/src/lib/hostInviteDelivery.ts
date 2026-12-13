@@ -18,6 +18,7 @@ const FAILURE_MESSAGES = {
   missing_required_field: "Ponudnik je zavrnil podatke sporočila",
   invalid_parameter: "Ponudnik je zavrnil podatke sporočila",
   provider_rejected: "Ponudnik je zavrnil pošiljanje",
+  sender_domain_unverified: "Pošiljateljeva domena pri ponudniku ni potrjena",
   missing_message_id: "Ponudnik ni vrnil identifikatorja sporočila",
   transport_timeout: "Pošiljanje pošte je poteklo",
   transport_error: "Povezava s poštnim ponudnikom ni uspela",
