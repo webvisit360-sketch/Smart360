@@ -116,7 +116,7 @@ export function SlugField({
           {guestUrl}
           <ExternalLink className="w-3 h-3 shrink-0" />
         </a>
-        <Button type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={copyLink}>
+        <Button aria-label="Kopiraj povezavo" data-help="Kopira povezavo do vodnika za goste v odložišče." type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={copyLink}>
           {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
         </Button>
         <Button type="button" variant="ghost" size="sm" className="h-7 px-2" asChild>

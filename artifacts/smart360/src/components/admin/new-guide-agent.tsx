@@ -71,7 +71,7 @@ export function NewGuideAgent({ onProposal }: { onProposal: (proposal: NewGuideP
         />
         {choices && <div className="space-y-2">
           <p className="text-sm">Več vodnikov ustreza »{choices.sourceHint}«. Katerega naj podvojim?</p>
-          {choices.candidates.map((candidate) => <button key={candidate.id} type="button"
+          {choices.candidates.map((candidate) => <button data-help="Izbere ta vodnik kot izvor za dvojnik." key={candidate.id} type="button"
             className="block w-full rounded-[8px] border border-[#E8EBE6] px-3 py-2 text-left text-sm hover:bg-[#F4F6F2]"
             onClick={() => { setOpen(false); onProposal({ source: candidate, name: choices.name, slug: choices.slug }); }}>
             {candidate.name} <span className="text-[#66716A]">/{candidate.slug}</span>

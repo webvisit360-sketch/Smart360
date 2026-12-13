@@ -956,7 +956,7 @@ export function CategoryDialog({ mode, tenantId, sectionId, sectionKey, category
       {mode === "edit" && <div className="space-y-1">
         <Label>Sekcija</Label>
         <Select value={targetSectionId} onValueChange={setTargetSectionId} disabled={busy}>
-          <SelectTrigger aria-label="Sekcija"><SelectValue /></SelectTrigger>
+          <SelectTrigger data-help="Izberite sekcijo, v katero premaknete to kategorijo z vsemi vnosi." aria-label="Sekcija"><SelectValue /></SelectTrigger>
           <SelectContent>
             {tenantContent?.sections?.map(section => <SelectItem key={section.id} value={section.id}>
               {section.title}{section.isVisible === false ? " — Skrito za goste" : ""}
@@ -994,7 +994,7 @@ export function CategoryDialog({ mode, tenantId, sectionId, sectionKey, category
       <div className="space-y-1">
         <Label>Razporeditev *</Label>
         <Select value={layout} onValueChange={setLayout} disabled={busy}>
-          <SelectTrigger>
+          <SelectTrigger data-help="Izberite, kako so vnosi te kategorije prikazani gostom (npr. kartice ali seznam).">
             <SelectValue placeholder="Izberite razporeditev" />
           </SelectTrigger>
           <SelectContent>
@@ -1011,7 +1011,7 @@ export function CategoryDialog({ mode, tenantId, sectionId, sectionKey, category
           onValueChange={(value) => setExploreGroup(value)}
           disabled={busy}
         >
-          <SelectTrigger>
+          <SelectTrigger data-help="Izberite skupino (zavihek) v vodniku, v kateri je ta kategorija.">
             <SelectValue placeholder="Izberite skupino" />
           </SelectTrigger>
           <SelectContent>
@@ -1876,7 +1876,7 @@ function OrdinaryItemDialog({ mode, tenantId, categoryId, sectionKey, category: 
         </p>
         <div className="flex items-center gap-2 flex-wrap">
           {[{ v: "", n: "Ležeče (5:3)" }, { v: "tall", n: "Pokončno (4:5)" }, { v: "square", n: "Kvadrat (1:1)" }].map((o) => (
-            <Button
+            <Button data-help="Izbere obliko fotografij tega vnosa pri gostih."
               key={o.v}
               type="button"
               size="sm"
@@ -1897,7 +1897,7 @@ function OrdinaryItemDialog({ mode, tenantId, categoryId, sectionKey, category: 
         </p>
         <div className="flex items-center gap-2 flex-wrap">
           {TINT_SUGGESTIONS.map((c) => (
-            <button
+            <button data-help="Izbere to barvo ozadja kartice. Ponoven klik barvo odstrani."
               key={c.hex}
               type="button"
               title={c.name}
@@ -2227,7 +2227,7 @@ function OkolicaPlaceCreate({
                     const isSelected = selected?.osmType === candidate.osmType && selected?.osmId === candidate.osmId;
                     const hasRouting = candidate.routeStatus === "available" && candidate.roadDistanceM != null && candidate.travelDurationS != null;
                     return (
-                      <button
+                      <button data-help="Izbere ta zadetek iskanja kot kraj, ki ga dodate."
                         key={`${candidate.osmType}:${candidate.osmId}`}
                         type="button"
                         disabled={busy}
@@ -2277,7 +2277,7 @@ function OkolicaPlaceCreate({
               <Label className="text-[12px] font-bold text-[#9AA39D] mb-2 block uppercase tracking-wider">Kategorija</Label>
               <div className="flex flex-wrap gap-2">
                 {chipsToRender.map(c => (
-                  <button
+                  <button data-help="Izbere kategorijo, v katero se doda ta kraj."
                     key={c.id}
                     type="button"
                     onClick={() => { setSelectedCatId(c.id); setDuplicateNotice(null); }}

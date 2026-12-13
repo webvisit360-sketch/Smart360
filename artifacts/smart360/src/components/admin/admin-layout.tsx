@@ -117,7 +117,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       <main className="admin-shell__main flex flex-col">
         <header className="h-16 bg-card border-b border-border flex items-center justify-between px-6 md:hidden">
           <BrandLockup markSize={26} textSize={17} />
-          <Button variant="ghost" size="icon" onClick={() => logoutMutation.mutate()}>
+          <Button aria-label="Odjava" variant="ghost" size="icon" onClick={() => logoutMutation.mutate()}>
             <LogOut className="h-5 w-5 text-muted-foreground" />
           </Button>
         </header>

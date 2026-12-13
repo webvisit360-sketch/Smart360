@@ -250,7 +250,7 @@ export function KreatorSourceList({ tenantId, tenantName, origin }: { tenantId: 
                       <div className="grid gap-3 md:grid-cols-[1fr_200px]">
                         <Input value={editing.label} onChange={e => setEditing({ ...editing, label: e.target.value })} aria-label="Oznaka vira" />
                         <Select value={editing.kind} onValueChange={kind => setEditing({ ...editing, kind })}>
-                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectTrigger data-help="Izberite vrsto vira."><SelectValue /></SelectTrigger>
                           <SelectContent>{SOURCE_KINDS.map(kind => <SelectItem key={kind} value={kind}>{kind}</SelectItem>)}</SelectContent>
                         </Select>
                         <Input className="md:col-span-2" value={editing.url} onChange={e => setEditing({ ...editing, url: e.target.value })} aria-label="URL vira" />
@@ -317,7 +317,7 @@ export function KreatorSourceList({ tenantId, tenantName, origin }: { tenantId: 
                 <div key={row.id} className="flex flex-col gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4">
                   <div className="flex items-start justify-between gap-4">
                     <h4 className="font-bold text-sm">Nov vir</h4>
-                    <Button variant="ghost" size="sm" onClick={() => removeRow(row.id)} className="h-8 px-2 text-muted-foreground">
+                    <Button aria-label="Odstrani nov vir" data-help="Odstrani to vrstico novega vira, preden jo shranite." variant="ghost" size="sm" onClick={() => removeRow(row.id)} className="h-8 px-2 text-muted-foreground">
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
@@ -329,7 +329,7 @@ export function KreatorSourceList({ tenantId, tenantName, origin }: { tenantId: 
                     <div className="space-y-2">
                       <label className="text-xs font-bold text-muted-foreground">Vrsta</label>
                       <Select value={row.kind} onValueChange={v => updateRow(row.id, 'kind', v)}>
-                        <SelectTrigger className="bg-white"><SelectValue /></SelectTrigger>
+                        <SelectTrigger data-help="Izberite vrsto vira." className="bg-white"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           {SOURCE_KINDS.map(k => (
                             <SelectItem key={k} value={k}>{k}</SelectItem>

@@ -139,7 +139,7 @@ function ColorRow({
       />
       <div className="flex items-center gap-2">
         {PRESET_COLORS.map((color) => (
-          <button
+          <button data-help="Izbere to barvo."
             key={color}
             type="button"
             className={`w-8 h-8 rounded-full border shadow-sm transition-transform ${

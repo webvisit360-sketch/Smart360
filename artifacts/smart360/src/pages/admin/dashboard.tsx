@@ -426,7 +426,7 @@ export default function AdminDashboard() {
                               {pendingBadges.length > 0 && (
                                 <div className="flex flex-wrap gap-1.5">
                                   {pendingBadges.map(b => (
-                                    <button
+                                    <button data-help="Odpre ta vodnik, kjer vas čaka to opravilo."
                                        key={b.text}
                                       type="button"
                                       onClick={() => setLocation(`/admin/tenants/${tenant.id}`)}
@@ -531,7 +531,7 @@ export default function AdminDashboard() {
                   {overview!.renewalsDue.map(r => {
                     const days = daysTo(r.renewsAt);
                     return (
-                      <button
+                      <button data-help="Odpre ta vodnik. Datum pove, kdaj poteče naročnina."
                         key={r.tenantId}
                         className="w-full text-left flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-muted"
                         onClick={() => setLocation(`/admin/tenants/${r.tenantId}`)}

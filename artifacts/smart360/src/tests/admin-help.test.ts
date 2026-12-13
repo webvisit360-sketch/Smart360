@@ -43,3 +43,11 @@ test("translations tab explains every control", () => {
   assert.match(editor, /<BulkTranslatePanel/);
   assert.equal((bulk.match(/<Button/g) ?? []).length, (bulk.match(/data-help=/g) ?? []).length);
 });
+
+test("switches, editor tools and icon pickers have their own help", () => {
+  for (const label of ["Vidna gostom", "Viden gostom", "Aktivna za to namestitev", "Omogoči naročanje", "Razprodano", "Pokaži celotno strukturo", "Krepko", "Uveljavi", "Skrito za goste"]) {
+    assert.ok(findAdminHelp(label), label);
+  }
+  assert.ok(findAdminHelp("Izberi ikono: Plaža"));
+  assert.ok(findAdminHelp("", { testId: "switch-system-tile-weather" }));
+});

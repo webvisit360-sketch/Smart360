@@ -415,7 +415,7 @@ export function AdminLivingGuideSettings({ tenant, id }: { tenant: any; id: stri
                 <Input value="Domov (Home)" disabled className="bg-muted" />
               ) : (
                 <Select value={slot} onValueChange={(val) => updateNavSlot(index, val as NavItem)}>
-                  <SelectTrigger>
+                  <SelectTrigger data-help="Izberite, kateri gumb stoji na tem mestu spodnje vrstice za goste. Gumba, ki je že izbran ali ga vodnik nima, ni mogoče izbrati.">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

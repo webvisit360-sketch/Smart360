@@ -161,7 +161,7 @@ export function EventScheduleEditor({ draft, onChange, disabled, error }: {
       </div>
       <div className="grid grid-cols-3 gap-2" role="group" aria-label="Vrsta dogodka">
         {([{ type: "once", label: "En dan" }, { type: "period", label: "Obdobje od–do" }, { type: "weekly", label: "Tedenski" }] as const).map(({ type, label }) => (
-          <button key={type} type="button" aria-pressed={draft.type === type} disabled={disabled}
+          <button data-help="Izbere vrsto termina: en dan, obdobje od–do ali tedensko ponavljanje." key={type} type="button" aria-pressed={draft.type === type} disabled={disabled}
             className={`rounded-xl border px-2 py-2 text-sm font-semibold ${draft.type === type ? "border-[#DD9A2B] bg-[#DD9A2B] text-white" : "border-[#D7DAD3] bg-white text-[#25332A]"}`}
             onClick={() => set({ type })}>{label}</button>
         ))}
@@ -179,7 +179,7 @@ export function EventScheduleEditor({ draft, onChange, disabled, error }: {
           <div className="space-y-2">
             <Label>Dnevi v tednu</Label>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Dnevi v tednu">
-              {WEEKDAYS.map(({ key, label }) => <button key={key} type="button"
+              {WEEKDAYS.map(({ key, label }) => <button data-help="Vklopi ali izklopi ta dan v tednu za tedenski termin." key={key} type="button"
                 aria-pressed={draft.days.includes(key)} disabled={disabled}
                 className={`min-w-10 rounded-full border px-2 py-2 text-xs font-semibold ${draft.days.includes(key) ? "border-[#DD9A2B] bg-[#DD9A2B] text-white" : "border-[#D7DAD3] bg-white"}`}
                 onClick={() => set({ days: draft.days.includes(key) ? draft.days.filter((day) => day !== key) : [...draft.days, key] })}>{label}</button>)}

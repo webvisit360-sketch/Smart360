@@ -1248,7 +1248,7 @@ export default function AdminTenantEdit() {
               </div>
 
               {isOwner && <div className="flex items-center gap-2 pt-4">
-                <button
+                <button data-help="Preklopi, ali je vodnik objavljen (viden gostom). Velja, ko shranite nastavitve."
                   type="button"
                   className={`w-12 h-6 rounded-full transition-colors relative ${formData.isPublished ? 'bg-primary' : 'bg-muted-foreground/30'}`}
                   onClick={() => setFormData({ ...formData, isPublished: !formData.isPublished })}
@@ -1729,7 +1729,7 @@ export default function AdminTenantEdit() {
                         />
                         <div className="flex items-center gap-2">
                           {PRESET_COLORS.map(color => (
-                            <button
+                            <button data-help="Izbere to barvo."
                               key={color}
                               type="button"
                               className={`w-8 h-8 rounded-full border shadow-sm transition-transform ${value.toUpperCase() === color ? 'scale-110 ring-2 ring-primary ring-offset-1' : 'hover:scale-110'}`}

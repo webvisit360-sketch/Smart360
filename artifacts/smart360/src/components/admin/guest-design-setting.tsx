@@ -31,6 +31,15 @@ function Swatch({ tokens }: { tokens: SimplePaletteTokens }) {
   );
 }
 
+const CHOICE_HELP: Record<string, string> = {
+  "button-design-trend": "Izbere dizajn Trend za goste.",
+  "button-design-simple": "Izbere dizajn Enostaven: ena stran z velikimi ploščicami.",
+  "button-palette-bordo": "Izbere barvo Bordo za dizajn Enostaven.",
+  "button-palette-modra": "Izbere barvo Modra za dizajn Enostaven.",
+  "button-palette-custom": "Izbere poljubno osnovno barvo; ostale barve se izpeljejo iz nje.",
+  "button-palette-dynamic": "Ozadje sledi vremenu in delu dneva; ploščice ohranijo izbrano paleto.",
+};
+
 function Choice({ active, onClick, children, testId }: { active: boolean; onClick: () => void; children: ReactNode; testId: string }) {
   return (
     <button
@@ -38,6 +47,7 @@ function Choice({ active, onClick, children, testId }: { active: boolean; onClic
       onClick={onClick}
       aria-pressed={active}
       data-testid={testId}
+      data-help={CHOICE_HELP[testId]}
       className={`flex items-center gap-3 rounded-[13px] border-[1.5px] px-3 py-2.5 text-left text-sm font-bold transition-colors ${
         active ? "border-[var(--acc)] bg-white text-[var(--acc)]" : "border-[var(--line)] bg-white text-[var(--tx)]"
       }`}

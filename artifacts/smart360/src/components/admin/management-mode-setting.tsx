@@ -124,7 +124,7 @@ export function ManagementModeSetting({
             {options.map((option) => {
               const selected = draftMode === option.value;
               return (
-                <button
+                <button data-help="Izbere način upravljanja tega vodnika. Velja šele, ko izbiro shranite."
                   key={option.value}
                   type="button"
                   role="radio"

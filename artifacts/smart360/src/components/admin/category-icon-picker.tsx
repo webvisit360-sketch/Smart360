@@ -121,7 +121,7 @@ export function CategoryIconPicker({
     const entries = searchTileCatalog(search);
     return (
       <div className="space-y-3 rounded-md border p-3" data-testid="tile-icon-picker">
-        <button type="button" disabled={disabled} aria-pressed={!selected}
+        <button data-help="Ikona se izbere samodejno po imenu kategorije." type="button" disabled={disabled} aria-pressed={!selected}
           onClick={() => onChange(AUTOMATIC_TILE_ICON)}
           className={`flex w-full items-center gap-3 rounded-md border p-3 text-left ${!selected ? "border-primary bg-primary/10" : "border-border"}`}>
           <CategoryIcon icon={automatic?.id ?? "doc"} className="h-8 w-8 shrink-0" />

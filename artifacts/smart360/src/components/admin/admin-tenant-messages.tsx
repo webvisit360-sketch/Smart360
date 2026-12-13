@@ -120,7 +120,7 @@ export function AdminTenantMessages({ tenantId }: { tenantId: string }) {
                       </div>
                       <div className="flex items-center gap-2">
                         {activeThread.guestPhone && (
-                          <Button variant="outline" size="sm" asChild>
+                          <Button data-help="Pokliče gosta na to številko (na telefonu ali v programu za klice)." variant="outline" size="sm" asChild>
                             <a
                               href={`tel:${activeThread.guestPhone}`}
                               data-testid="admin-message-guest-phone"

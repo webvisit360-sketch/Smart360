@@ -323,6 +323,7 @@ export function RichTextEditor({ value, onChange, placeholder, disabled }: Props
       className={`h-8 w-8 p-0 ${active ? "bg-accent" : ""}`}
       onClick={onClick} disabled={disabled || htmlMode || !enabled}
       title={title} aria-label={title}
+      data-help={title === "Razveljavi" ? "Razveljavi zadnjo spremembo besedila." : undefined}
     >
       {icon}
     </Button>
