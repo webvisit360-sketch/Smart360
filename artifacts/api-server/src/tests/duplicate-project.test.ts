@@ -122,3 +122,65 @@ test("duplicate project: complete isolated unpublished copy, authorization, roll
     console.log("DUPLICATE_CLEANUP", JSON.stringify(proof));
   }
 });
+test("copy legacy photos to independent variants; identify missing and unsupported files", async () => {
+  assertDev();
+  const f = await seedDuplicateFixture();
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address() as { port: number };
+  const base = `http://127.0.0.1:${address.port}`;
+  const slug = `dup-${f.key}-photos`;
+  const copy = () => fetch(`${base}/api/admin/tenants/${f.sourceId}/duplicate`, {
+    method: "POST", headers: { cookie: `__Host-s360_admin=${f.token}`, "content-type": "application/json" },
+    body: JSON.stringify({ name: "Synthetic legacy destination", slug, copyContent: true }),
+  });
+  try {
+    const [item] = await db.select({id:itemsTable.id,title:itemsTable.title}).from(itemsTable)
+      .innerJoin(categoriesTable, eq(itemsTable.categoryId,categoriesTable.id))
+      .innerJoin(sectionsTable, eq(categoriesTable.sectionId, sectionsTable.id))
+      .where(eq(sectionsTable.tenantId, f.sourceId));
+    const [bad] = await db.insert(mediaTable).values({itemId:item.id,url:"/images/missing.jpg"}).returning();
+    for (const url of ["/images/missing.jpg", "/images/../missing.jpg", "https://example.org/images/missing.jpg?private=1"]) {
+      await db.update(mediaTable).set({url}).where(eq(mediaTable.id,bad.id));
+      const response = await copy();
+      assert.equal(response.status, 400);
+      const msg = await response.text();
+      assert.ok(item.title && msg.includes(item.title) && msg.includes("missing.jpg") && !msg.includes("private="), msg);
+    }
+    await db.delete(mediaTable).where(eq(mediaTable.id,bad.id));
+    const urls = ["/images/hero_house.jpg", "/images/IMG_6274_1.jpg", "/images/IMG_6210_0.jpg"];
+    await db.insert(mediaTable).values(urls.map(url => ({itemId:item.id,url})));
+    const body = `<img src="${urls[0]}?v=2"><a href="https://example.org${urls[0]}">link</a>`;
+    await db.update(itemsTable).set({body}).where(eq(itemsTable.id,item.id));
+    const source = await db.select().from(mediaTable).where(eq(mediaTable.itemId,item.id));
+    const response = await copy();
+    assert.equal(response.status, 201, await response.text());
+    const [dest] = await db.select().from(tenantsTable).where(eq(tenantsTable.slug,slug));
+    assert.equal(dest.isPublished,false);
+    const [result] = await db.select({body:itemsTable.body,id:itemsTable.id}).from(itemsTable)
+      .innerJoin(categoriesTable, eq(itemsTable.categoryId,categoriesTable.id))
+      .innerJoin(sectionsTable, eq(categoriesTable.sectionId, sectionsTable.id))
+      .where(eq(sectionsTable.tenantId,dest.id)).then(rows=>rows.filter(row=>row.body?.includes("example.org")));
+    const media = await db.select().from(mediaTable).where(eq(mediaTable.itemId,result.id));
+    const photos = media.filter(row=>!row.url.endsWith("-first.jpg") && !row.url.endsWith("-second.jpg"));
+    assert.equal(new Set(photos.map(p=>p.url)).size,3);
+    assert.ok(photos.some(p=> result.body === body.replace(`${urls[0]}?v=2`,p.url)));
+    for (const photo of photos) {
+      assert.ok(photo.url.startsWith(`/api/storage/img/${slug}/`));
+      for (const width of [200,620,1400]) {
+        const file = objectStorageClient.bucket(f.bucketName).file(`${f.prefix.replace(f.slug,slug)}${width}/${photo.url.split('/').pop()}`);
+        const [bytes] = await file.download();
+        assert.equal(bytes.readUInt16BE(),0xffd8);
+        const served = await fetch(`${base}${photo.url}?w=${width}`);
+        assert.equal(served.status,200);
+        assert.deepEqual(Buffer.from(await served.arrayBuffer()),bytes);
+      }
+    }
+    assert.deepEqual(await db.select().from(mediaTable).where(eq(mediaTable.itemId,item.id)),source);
+    assert.equal((await db.select().from(itemsTable).where(eq(itemsTable.id,item.id)))[0].body,body);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    const proof = await cleanupDuplicateFixture(f);
+    assert.equal(proof.remainingTenants,0);
+  }
+});

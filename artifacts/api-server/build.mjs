@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import esbuildPluginPino from "esbuild-plugin-pino";
-import { readFile, rm } from "node:fs/promises";
+import { cp, readFile, rm } from "node:fs/promises";
 
 // Plugins (e.g. 'esbuild-plugin-pino') may use `require` to resolve dependencies
 globalThis.require = createRequire(import.meta.url);
@@ -149,6 +149,13 @@ const descriptionLedgerPlugin = {
 async function buildAll() {
   const distDir = path.resolve(artifactDir, "dist");
   await rm(distDir, { recursive: true, force: true });
+
+  // Keep the old public JPEG collection available beside the deployed API bundle.
+  const legacy = path.resolve(artifactDir, "../smart360/public/images");
+  await cp(legacy, path.join(distDir, "legacy-images"), {
+    recursive: true,
+    filter: src => src === legacy || /^[\w-][\w.-]*\.jpe?g$/i.test(path.relative(legacy, src)),
+  });
 
   await esbuild({
     entryPoints: [path.resolve(artifactDir, "src/index.ts")],

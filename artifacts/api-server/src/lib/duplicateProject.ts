@@ -42,26 +42,35 @@ export async function duplicateProject(sourceId: string, name: string, slug: str
         mediaQuotaBytes: 2_000_000_000,
         copyState: "copying",
       };
-      // Reject unsupported media instead of silently retaining shared files.
-      const directUrls = [...media.flatMap(row => [row.url, row.posterUrl]),
-        tenant.heroUrl, tenant.livingGuideHeroUrl, tenant.logoUrl, tenant.logoSquareUrl,
-        tenant.coverVideoUrl, tenant.coverVideoPosterUrl, ...(tenant.coverPhotos ?? []),
-        ...sections.map(row => row.imageUrl)].filter(Boolean) as string[];
-      // Rich text and translated rich text can also contain uploaded media.
-      // Never preserve an unmanaged embedded image as a shared reference.
-      const richTexts = [...items.map(row => row.body), ...translations.map(row => row.value)];
-      for (const text of richTexts) {
+      // Retain the owning entry for actionable errors, including translated content.
+      const locations = new Map<string, string>();
+      const titles = new Map(items.map(row => [row.id, `Vnos »${row.title || "brez naslova"}«`]));
+      const add = (url: string | null | undefined, where: string) => {
+        if (url && !locations.has(url)) locations.set(url, where);
+      };
+      for (const row of media) {
+        const where = (row.itemId && titles.get(row.itemId)) || "Tloris ali lokacijska slika";
+        add(row.url, where);
+        add(row.posterUrl, `${where} (predogled)`);
+        titles.set(row.id, where);
+      }
+      add(tenant.heroUrl, "Naslovna slika");
+      add(tenant.livingGuideHeroUrl, "Naslovna slika Living Guide");
+      add(tenant.logoUrl, "Logotip");
+      add(tenant.logoSquareUrl, "Kvadratni logotip");
+      add(tenant.coverVideoUrl, "Naslovni video");
+      add(tenant.coverVideoPosterUrl, "Predogled naslovnega videa");
+      tenant.coverPhotos?.forEach((url, index) => add(url, `Naslovna fotografija ${index + 1}`));
+      for (const row of sections) add(row.imageUrl, `Razdelek »${row.title}«`);
+      const embedded = (text: string | null, where: string) => {
         for (const tag of (text ?? "").matchAll(/<(?:img|video|source)\b[^>]*>/gi)) {
-          for (const attr of tag[0].matchAll(/\b(?:src|poster)\s*=\s*["']([^"']+)["']/gi)) directUrls.push(attr[1]);
-          if (/\bsrcset\s*=/i.test(tag[0])) throw new TenantDuplicateError("Vdelan srcset je treba pred podvajanjem pretvoriti v naloženo sliko.");
+          for (const attr of tag[0].matchAll(/\b(?:src|poster)\s*=\s*["']([^"']+)["']/gi)) add(attr[1], where);
+          if (/\bsrcset\s*=/i.test(tag[0])) throw new TenantDuplicateError(`${where}: vdelan srcset je treba pred podvajanjem pretvoriti v naloženo sliko.`);
         }
-      }
-      for (const url of directUrls) {
-        if (!/^(?:https?:\/\/[^/]+)?\/api\/storage\/(?:img|video)\/[a-zA-Z0-9-]+\/[\w.-]+(?:\?[^#]*)?$/.test(url)) {
-          throw new TenantDuplicateError("Projekt vsebuje medij zunaj upravljane shrambe. Pred podvajanjem ga naložite v projekt.");
-        }
-      }
-      const files = await planTenantFiles({ tenant, sections, categories, items, media, translations, plurals }, sourceId, id, slug);
+      };
+      for (const row of items) embedded(row.body, titles.get(row.id)!);
+      for (const row of translations) embedded(row.value, `${titles.get(row.recordId) ?? row.field} (prevod ${row.lang})`);
+      const files = await planTenantFiles({ tenant, sections, categories, items, media, translations, plurals }, sourceId, id, slug, locations);
       if (files.bytes > tenant.mediaQuotaBytes) {
         throw new TenantDuplicateError(`Kopija potrebuje ${files.bytes} bajtov; kvota novega projekta je ${tenant.mediaQuotaBytes} bajtov. Podvajanje ni bilo izvedeno.`);
       }
