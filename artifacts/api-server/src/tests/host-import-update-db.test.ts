@@ -20,6 +20,12 @@ test("slug and source matching for the new-guide agent", () => {
   const tenants = [{ name: "Apartmaji Meli Pu", slug: "meli-pu" }, { name: "Nindri Indri", slug: "nindri-indri" }];
   assert.deepEqual(matchSourceGuides("Meli-Pu", tenants).map((t) => t.slug), ["meli-pu"]);
   assert.deepEqual(matchSourceGuides("meli pu", tenants).map((t) => t.slug), ["meli-pu"]);
+  assert.deepEqual(matchSourceGuides("Apartmajev Meli Pu", tenants), [tenants[0]]);
+  assert.deepEqual(matchSourceGuides("Apartmajev Meli X", tenants), []);
+  const similar = [...tenants, { name: "Apartma Meli Pu", slug: "other" }];
+  assert.equal(matchSourceGuides("Apartmajev Meli Pu", similar).length, 2);
+  assert.deepEqual(matchSourceGuides("Apartmaji Meli Pu", similar), [tenants[0]]);
+  assert.deepEqual(matchSourceGuides("Hotela Keltika", [{name:"Hotel Keltika", slug:"keltika"}]).map(t=>t.slug), ["keltika"]);
   assert.deepEqual(matchSourceGuides("Kamp X", tenants), []);
 });
 

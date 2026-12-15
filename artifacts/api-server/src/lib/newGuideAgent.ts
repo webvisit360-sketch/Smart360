@@ -51,12 +51,22 @@ export const newGuideModel: NewGuideModel = async (text) => {
 const fold = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase("sl")
   .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
+// »Kopija Apartmajev …« uses the genitive. Only inflect the leading
+// accommodation type, never the distinctive name or the stored slug.
+const sourceNameKey = (value: string) => value
+  .replace(/^apartma(?:ja|ji|jev) /, "apartma ")
+  .replace(/^hotela /, "hotel ")
+  .replace(/^kampa /, "kamp ");
+
 /** Guides whose name or slug matches the operator's wording, best first. */
 export function matchSourceGuides<T extends { name: string; slug: string }>(hint: string, tenants: T[]): T[] {
   const wanted = fold(hint);
   if (!wanted) return [];
   const exact = tenants.filter((tenant) => fold(tenant.name) === wanted || fold(tenant.slug) === wanted);
   if (exact.length) return exact;
+  const key = sourceNameKey(wanted);
+  const inflected = tenants.filter((tenant) => sourceNameKey(fold(tenant.name)) === key);
+  if (inflected.length) return inflected;
   const words = wanted.split(" ");
   return tenants.filter((tenant) => {
     const hay = `${fold(tenant.name)} ${fold(tenant.slug)}`;
