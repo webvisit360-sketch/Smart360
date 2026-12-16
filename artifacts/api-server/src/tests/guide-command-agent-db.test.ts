@@ -201,7 +201,7 @@ test("guide command agent stages a plan and executes only confirmed, guide-owned
     const form = new FormData(); form.append("text",text);
     const r = await fetch(`${base(a.tenantId)}/preview`,{method:"POST",headers:{cookie},body:form});
     assert.equal(r.status,200,await r.clone().text());
-    return await r.json() as {planId:string;operations:{index:number;id:string;languages:string[];clearSl:boolean}[];cost:{usd:number}};
+    return await r.json() as {planId:string;report?:{path:string;detail:string}[];operations:{index:number;id:string;languages:string[];clearSl:boolean}[];cost:{usd:number}};
   };
   const execute = async (planId:string,operations:number[]) => {
     const r=await fetch(`${base(a.tenantId)}/confirm`,{method:"POST",headers:jsonHeaders,body:JSON.stringify({planId,operations})});
@@ -216,6 +216,28 @@ test("guide command agent stages a plan and executes only confirmed, guide-owned
   try {
     await db.insert(tr).values(testIds.flatMap(recordId => [...langs.map(lang=>({recordId,model:"item",field:"body",lang,value:"test"})),
       {recordId,model:"item",field:"body[0]",lang:"de",value:"test"}, {recordId,model:"item",field:"title",lang:"de",value:"Titel"}]));
+    plan={intent:"inspect", summary:"",notes:[],operations:[op({op:"inspect",targetId:a.tenantId,check:"orphans"})]};
+    const report=await prepare("Kje so ostali prevodi brez izvirnika?");
+    assert.equal(report.planId,null);
+    assert.deepEqual(report.operations,[]);
+    assert.equal(report.report?.length,2);
+    assert.ok(report.report?.every(row=>row.detail.includes("Slovenski opis: ne")));
+    const request=JSON.parse(seenUser);
+    assert.ok(request.lessons.some((l:{rule:string})=>l.rule===ruleText));
+    const inventory=request.targetGuide.sections.flatMap((s:any)=>s.categories.flatMap((c:any)=>c.items));
+    assert.equal(inventory.find((x:any)=>x.id===record).sl,true);
+    assert.equal(inventory.find((x:any)=>x.id===record).photos,1);
+    assert.equal(inventory.find((x:any)=>x.id===record).videos,1);
+    assert.equal(inventory.find((x:any)=>x.id===one).translations.length,6);
+    plan={intent:"orphan_cleanup",summary:"",notes:[],operations:[op({op:"clear_body",targetId:a.tenantId,languages:["sl",...langs],orphanOnly:false})]};
+    const semantic=await prepare("Če ni slovenščine, ne rabim niti drugih jezikov.");
+    assert.deepEqual(semantic.operations.map(x=>x.id).sort(),[one,two].sort());
+    assert.ok(semantic.operations.every(x=>x.languages.length===6 && !x.clearSl));
+    plan={intent:"learn",summary:"",notes:[],operations:[op({op:"trash_item",targetId:record})]};
+    assert.deepEqual((await prepare("Ko govorim o besedilu, mislim samo opis.")).operations,[]);
+    const memorise=await prepare("Zapomni si: Ko govorim o brisanju besedila, mislim le vsebino.");
+    assert.equal(memorise.operations.length,1);
+    assert.equal(memorise.cost.usd,0);
     const cmd="Izbriši vse prevode, kjer slovenskega besedila ni več.";
     const first=await prepare("Izbriši vsa tuja besedila, na podstraneh, ki nimajo slovenskega besedila.");
     assert.equal(first.cost.usd,0);

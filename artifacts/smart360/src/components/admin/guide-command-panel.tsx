@@ -30,6 +30,7 @@ type Line = { what: string; where?: string; reason?: string };
 type Preview = {
   planId: string | null;
   summary: string;
+  report?: { path: string; detail: string }[] | null;
   notes: string[];
   rejected: string[];
   operations: Operation[];
@@ -162,7 +163,11 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
       {[...preview.notes, ...preview.rejected].length > 0 && <ul className="space-y-1 text-sm">
       {[...preview.notes, ...preview.rejected].map((note, i) => <li key={i} className="rounded-[8px] border px-3 py-2 break-words" style={{ borderColor: WARN }}>{note}</li>)}
       </ul>}
-      {preview.operations.length === 0
+      {preview.report ? <ul className="space-y-2 text-sm" aria-label="Pregled osnutka">
+        {preview.report.map((row, index) => <li key={index} className="rounded-lg border border-[#E8EBE6] p-3 break-words">
+          <strong>{row.path}</strong><p className="mt-1 text-xs leading-5 text-[#66716A]">{row.detail}</p>
+        </li>)}
+      </ul> : preview.operations.length === 0
         ? <p className="text-sm text-[#66716A]">Agent ni predlagal nobene spremembe. Ukaz dopolnite in ga pošljite znova.</p>
         : <ul className="space-y-1.5 text-sm" aria-label="Predlagane spremembe">
           {preview.operations.map((op) => {
@@ -191,10 +196,10 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
       {errorBox}
       <div className="flex justify-end gap-2">
         <Button variant="outline" disabled={busy} onClick={() => { setPreview(null); setError(null); }} data-help="Nazaj na ukaz; nič se ne spremeni.">Nazaj</Button>
-        <Button disabled={busy || !preview.planId || effective.size === 0} onClick={() => setConfirming(true)} data-testid="button-command-execute"
+        {!preview.report && <Button disabled={busy || !preview.planId || effective.size === 0} onClick={() => setConfirming(true)} data-testid="button-command-execute"
           data-help="Izvede označene spremembe v osnutku vodnika. Pred izvedbo še enkrat vpraša za potrditev.">
           {busy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Izvedi izbrane ({effective.size})
-        </Button>
+        </Button>}
       </div>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent data-testid="dialog-command-confirm">
@@ -249,7 +254,7 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
           className="rounded-full p-1 hover:bg-white" data-help="Odstrani to prilogo iz ukaza.">×</button>
       </li>)}
     </ul>}
-    <p className="text-xs text-[#66716A]">Za brisanje opisov navedite podstran, izjeme in jezike (npr. »Izbriši samo nemške in italijanske opise v Ponudbi«). Brez omejitve se predlagajo vsi jeziki. Agent lahko ustvari ali izbriše podstrani, kategorije in vnose, uredi naslov in besedilo vnosa, doda priložene fotografije in videe ter kopira vnose, kategorije in fotografije iz drugih vodnikov (vodnik imenujte v ukazu). Iz PDF-ja vzame besedilo in fotografije; PDF kot datoteka ne gre v vodnik. Najprej pokaže načrt, spremembe izvede šele po vaši dvojni potrditvi. Pravilo za prihodnje delo mu povejte z »Zapomni si: …«.</p>
+    <p className="text-xs text-[#66716A]">Vprašate lahko »Kje manjkajo fotografije?« ali naročite »Kjer sem odstranil slovenski opis, odstrani še prevode«. Po želji omejite brisanje na določene vnose ali jezike. Brez omejitve se predlagajo vsi jeziki. Agent lahko ustvari ali izbriše podstrani, kategorije in vnose, uredi naslov in besedilo vnosa, doda priložene fotografije in videe ter kopira vnose, kategorije in fotografije iz drugih vodnikov (vodnik imenujte v ukazu). Iz PDF-ja vzame besedilo in fotografije; PDF kot datoteka ne gre v vodnik. Najprej pokaže načrt, spremembe izvede šele po vaši dvojni potrditvi. Pravilo za prihodnje delo mu povejte z »Zapomni si: …«.</p>
     {errorBox}
     <div className="flex justify-end">
       <Button onClick={() => void submit()} disabled={busy || !text.trim()} data-testid="button-command-preview"

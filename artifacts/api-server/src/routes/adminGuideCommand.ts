@@ -1,3 +1,4 @@
+import { inspectGuide } from "../lib/guideCommandInventory";
 import { directDescriptionPlan } from "../lib/guideDescriptionCleanup";
 import { Router, type IRouter } from "express";
 import multer from "multer";
@@ -6,7 +7,7 @@ import { asc } from "drizzle-orm";
 import { db, tenantsTable } from "@workspace/db";
 import { requireAdmin } from "../lib/adminAuth";
 import { requireOperator } from "../lib/actorGate";
-import { listImportLessons } from "../lib/hostImportLessons";
+import { listCommandLessons } from "../lib/hostImportLessons";
 import {
   emptyExpandedSource, mergeSources, newCrawlBudget, parseImportUrls, readPdf, readWebSource, urlsInText, WEB_MAX_URLS,
 } from "../lib/hostImportSources";
@@ -151,7 +152,7 @@ router.post(
       .from(tenantsTable).orderBy(asc(tenantsTable.name));
     const others = mentionedGuides(command, guides.filter((g) => g.id !== tenantId));
     const otherTrees = (await Promise.all(others.map((g) => loadGuideTree(g.id)))).filter((t) => t !== null);
-    const lessons = commandLessonsForPrompt(await listImportLessons());
+    const lessons = commandLessonsForPrompt(await listCommandLessons());
 
     const user = JSON.stringify({
       command,
@@ -175,11 +176,28 @@ router.post(
       res.status(502).json({ error: "Agent ni vrnil načrta. Poskusite znova." });
       return;
     }
-    const { operations, rejected } = await validateModelPlan({
-      tree, command, plan: result.content, assets: usable.map(({ index, name, kind, origin }) => ({ index, name, kind, origin })),
-    });
-    if (operations.some(op => op.op === "clear_body")) result.content.summary = `»${tree.name}« – brisanje opisov. Naslovi, fotografije, videi, cene in podstrani ostanejo.`;
     const cost = { inputTokens: result.inputTokens, outputTokens: result.outputTokens, usd: result.costUsd };
+    const plan = result.content;
+    if (plan.intent === "inspect") {
+      const report = plan.operations.length && plan.operations.every(op => op.op === "inspect")
+        ? inspectGuide(tree, plan.operations) : null;
+      res.json({ planId: null, summary: report
+        ? `»${tree.name}« · Pregled osnutka · Zadetki: ${report.length}. Brez sprememb.`
+        : "Obseg pregleda ni jasen. Navedite del vodnika, ki ga želite pregledati.",
+        report, notes: plan.notes, rejected: [], operations: [], read, skipped, cost });
+      return;
+    }
+    const { operations, rejected } = await validateModelPlan({
+      tree, command, plan, assets: usable.map(({ index, name, kind, origin }) => ({ index, name, kind, origin })),
+    });
+    if (operations.some(op => op.op === "clear_body")) {
+      const scope = plan.intent === "orphan_cleanup" || plan.operations.some(op => op.orphanOnly)
+        ? "Samo prevodi brez slovenskega opisa. Izvora prevodov ne ugotavljam." : "Brisanje opisov.";
+      plan.summary = `»${tree.name}« – ${scope} Naslovi, fotografije, videi, cene in podstrani ostanejo.`;
+    }
+    if (operations.length && operations.every(op => op.op === "remember")) {
+      plan.summary = "Pravilo za prihodnje ukaze v vseh vodnikih. Po potrditvi ga lahko odstranite v Izkušnjah. Vsebina se ne spremeni.";
+    }
     if (!operations.length) {
       res.json({ planId: null, summary: result.content.summary, notes: result.content.notes, rejected, operations: [], read, skipped, cost });
       return;

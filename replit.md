@@ -121,3 +121,6 @@ The Smart360 brand tagline is always English and never translated: “Everything
 
 ## Opisi in prevodi (16. 12. 2026)
 Ob potrjenem izbrisu celotnega slovenskega opisa vnosa se odstranijo tudi prevodi tega opisa (vključno s odstavki); vsebinska sprememba jih le označi kot zastarele. Naslovi in ločene priloge ostanejo. **Agent → Ukaz** (samo operater): izbris opisov po jeziku, območju in izjemah je ločen načrt z izborom in dvojno potrditvijo. Besedila se odstranijo trajno iz osnutka, ne v koš. Gumb »Prevodi brez slovenskega opisa« pripravi ukaz brez klica modela; vnose samo s starimi prevodi odstavkov je treba posebej izbrati. Gostje vidijo spremembe po objavi vodnika.
+
+### Ukaz — namen in pregled osnutka
+Operater lahko v »Ukaz« tudi vpraša po stanju vnosov. Pregled se izračuna na celotnem izbranem delu osnutka, brez načrta za izvedbo. Model prejme podatke o prisotnosti opisov in jezikov, zastarelosti, številu slik in videov v galeriji ter izpolnjenosti polj, ne vsebine teh polj. Pri čiščenju ostankov prevodov po kopiranju je merilo prazen slovenski opis, ne domnevno poreklo podatkov. »Zapomni si: …« predlaga pravilo za vse vodnike, ne izvede sprememb. Potrjena pravila se prikažejo v Izkušnjah.

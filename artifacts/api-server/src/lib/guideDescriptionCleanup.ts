@@ -39,12 +39,12 @@ export function requiresMissingSource(text: string) {
 }
 
 export function directDescriptionPlan(command: string, tree: GuideTree): ModelPlan | null {
-  const rule = /^zapomni si:\s*(kadar naročim brisanje besedila,? mislim tudi vse njegove prevode,? razen če izrecno naročim drugače\.?)$/i.exec(command.trim().replace(/\s+/g, " "));
-  if (rule) return {summary: "Pravilo za prihodnje ukaze v vseh vodnikih. Zdaj ne izbrišem ničesar.", notes: [], operations: [{
+  const rule = /^(?:prosim,? )?zapomni si(?:[:,] |:| )(.{1,200})$/i.exec(command.trim().replace(/\s+/g, " "));
+  if (rule) return {intent:"learn",summary: "Pravilo za prihodnje ukaze v vseh vodnikih. Zdaj ne izbrišem ničesar.", notes: [], operations: [{
     op: "remember", rule: rule[1], ref: "", targetId: "", title: "", body: "", parentId: "", parentRef: "", sourceId: "", layout: "", asset: -1, withMedia: false,
   }] };
   if (!guideWideCleanup(command)) return null;
-  return { summary: `»${tree.name}«: prevodi opisov brez slovenskega besedila.`, notes: [], operations: [{
+  return { intent:"orphan_cleanup",summary: `»${tree.name}«: prevodi opisov brez slovenskega besedila.`, notes: [], operations: [{
     op: "clear_body", targetId: tree.tenantId, languages: bodyLanguages, orphanOnly: true, excludeIds: [],
     ref: "", title: "", body: "", parentId: "", parentRef: "", sourceId: "", layout: "", asset: -1, withMedia: false, rule: "",
   }] };

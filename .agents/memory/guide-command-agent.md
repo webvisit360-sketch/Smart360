@@ -10,3 +10,7 @@ description: Rules for the operator-only »Ukaz« mode that writes directly to a
 The owner approved one exception to trash-only deletion: clearing an entire Slovenian item description also clears its translations on save. Agent commands may selectively clear just descriptions in specified languages, not titles or media.
 **Why:** a duplicated guide can retain descriptions from the source accommodation in other languages even after the Slovenian text is removed.
 **How to apply:** edits to nonempty text only mark translations stale. Existing translations without a source need explicit review; no backfill. A remembered instruction can guide the preview, never authorize deletion.
+
+The operator wants »Ukaz« to understand the intent, not require literal phrases. A request to clean up translations left from a duplicated guide means foreign descriptions lacking Slovenian, not every translation from that source.
+**Why:** missing Slovenian text is observable; provenance of a particular translation cannot be inferred just from the name of the copied guide.
+**How to apply:** let the model interpret paraphrases and confirmed global vocabulary. Determine matching rows from the current draft, never from guessed item IDs or remembered facts. Keep questions read-only.

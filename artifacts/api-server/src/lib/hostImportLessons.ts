@@ -121,6 +121,16 @@ export function listImportLessons(limit = 200): Promise<HostImportLesson[]> {
     .orderBy(desc(hostImportLessonsTable.createdAt)).limit(limit);
 }
 
+/** Operator language rules must not disappear behind recent placement corrections. */
+export async function listCommandLessons() {
+  const [rules, recent] = await Promise.all([
+    db.select().from(hostImportLessonsTable).where(eq(hostImportLessonsTable.kind,"rule"))
+      .orderBy(desc(hostImportLessonsTable.createdAt)),
+    listImportLessons(),
+  ]);
+  return [...rules, ...recent.filter(row => row.kind !== "rule")];
+}
+
 export async function deleteImportLesson(id: string): Promise<boolean> {
   const rows = await db.delete(hostImportLessonsTable)
     .where(eq(hostImportLessonsTable.id, id)).returning({ id: hostImportLessonsTable.id });
