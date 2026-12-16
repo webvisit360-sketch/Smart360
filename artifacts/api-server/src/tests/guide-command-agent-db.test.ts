@@ -277,6 +277,27 @@ test("guide command agent stages a plan and executes only confirmed, guide-owned
     assert.equal((await db.select().from(itemsTable).where(eq(itemsTable.id,record)))[0].body,null);
     assert.deepEqual((await getRows(record)).map(x=>x.field),["title"]);
     assert.equal((await db.select().from(mediaTable).where(eq(mediaTable.itemId,record))).length,2);
+    plan={intent:'history',summary:'',notes:[],operations:[]};
+    const day=await prepare('Kaj si delal danes?');
+    assert.equal(day.planId,null);
+    assert.ok(day.report?.some(r=>r.detail.includes('izbris opisa')));
+    assert.ok(!JSON.parse(seenUser).recentCommands.some((g:{targets:string[]})=>g.targets.includes(two!)||g.targets.includes(b.itemIds.welcome)));
+    plan={intent:'remove_photos',summary:'',notes:[],operations:[op({op:'remove_photos',targetId:a.tenantId,sourceId:'direct'})]};
+    const follow='Na podstraneh, kjer si maloprej izbrisal tuje jezike, odstrani še fotografije.';
+    const stale=await prepare(follow);
+    assert.deepEqual(stale.operations.map(x=>x.id),[record]);
+    await db.update(mediaTable).set({alt:'changed'}).where(eq(mediaTable.id,a.mediaIds.photo));
+    assert.equal((await execute(stale.planId,[0]))[0].ok,false);
+    const photos=await prepare(follow);
+    assert.deepEqual(photos.operations.map(x=>x.id),[record]);
+    assert.equal((await execute(photos.planId,[0]))[0].ok,true);
+    const remaining=await db.select().from(mediaTable).where(eq(mediaTable.itemId,record));
+    assert.deepEqual(remaining.map(r=>r.kind),['video']);
+    const [moved]=await db.select().from(mediaTable).where(eq(mediaTable.id,a.mediaIds.photo));
+    const [backup]=await db.select().from(itemsTable).where(eq(itemsTable.id,moved!.itemId!));
+    assert.ok(backup?.deletedAt);
+    assert.equal(backup?.isVisible,false);
+    assert.equal((await db.select().from(mediaTable).where(eq(mediaTable.itemId,b.itemIds.welcome))).length,2);
     assert.equal((await getRows(b.itemIds.welcome)).length,8);
   } finally {
     await db.delete(tr).where(inArray(tr.recordId,testIds));

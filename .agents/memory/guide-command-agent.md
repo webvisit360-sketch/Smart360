@@ -14,3 +14,7 @@ The owner approved one exception to trash-only deletion: clearing an entire Slov
 The operator wants »Ukaz« to understand the intent, not require literal phrases. A request to clean up translations left from a duplicated guide means foreign descriptions lacking Slovenian, not every translation from that source.
 **Why:** missing Slovenian text is observable; provenance of a particular translation cannot be inferred just from the name of the copied guide.
 **How to apply:** let the model interpret paraphrases and confirmed global vocabulary. Determine matching rows from the current draft, never from guessed item IDs or remembered facts. Keep questions read-only.
+
+»Ukaz« should remember what it did at least today, separately from global vocabulary lessons.
+**Why:** the operator chains commands, e.g. removing photos precisely where the agent just cleared foreign descriptions. Current empty descriptions cannot prove that action.
+**How to apply:** only follow stable references from confirmed successful changes in that guide, never infer prior targets from titles, inactive drafts or failed plans. Photo removal is a separate explicit instruction.

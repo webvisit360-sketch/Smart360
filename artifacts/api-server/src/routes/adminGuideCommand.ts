@@ -1,3 +1,4 @@
+import {commandHistory,recentCommands,previewPhotos} from "../lib/guideCommandHistory";
 import { inspectGuide } from "../lib/guideCommandInventory";
 import { directDescriptionPlan } from "../lib/guideDescriptionCleanup";
 import { Router, type IRouter } from "express";
@@ -154,7 +155,9 @@ router.post(
     const otherTrees = (await Promise.all(others.map((g) => loadGuideTree(g.id)))).filter((t) => t !== null);
     const lessons = commandLessonsForPrompt(await listCommandLessons());
 
+    const history = await commandHistory(tenantId);
     const user = JSON.stringify({
+      recentCommands: recentCommands(history),
       command,
       targetGuide: treeForPrompt(tree),
       allGuides: guides.map((g) => ({ id: g.id, name: g.name })),
@@ -178,6 +181,12 @@ router.post(
     }
     const cost = { inputTokens: result.inputTokens, outputTokens: result.outputTokens, usd: result.costUsd };
     const plan = result.content;
+    if (plan.intent === "history") {
+      const translationsOnly=/prevod|tuj.{0,10}jezik/iu.test(command);
+      const report=history.filter(e=>e.today && (!translationsOnly || e.translations)).map(e=>({path:e.time,detail:e.summary}));
+      res.json({planId:null,summary:`»${tree.name}« · ${translationsOnly ? "Današnji izbrisi prevodov" : "Danes potrjeno in izvedeno"}: ${report.length}. Brez sprememb.`,report,notes:[],operations:[],rejected:[],read,skipped,cost});
+      return;
+    }
     if (plan.intent === "inspect") {
       const report = plan.operations.length && plan.operations.every(op => op.op === "inspect")
         ? inspectGuide(tree, plan.operations) : null;
@@ -187,7 +196,9 @@ router.post(
         report, notes: plan.notes, rejected: [], operations: [], read, skipped, cost });
       return;
     }
-    const { operations, rejected } = await validateModelPlan({
+    const photos = plan.intent === "remove_photos";
+    if(photos) plan.summary="Odstranitev vseh fotografij iz označenih galerij. Videi, besedila in vnosi ostanejo. Fotografije lahko iz koša obnovite kot ločen skrit vnos.";
+    const { operations, rejected } = photos ? await previewPhotos(tree,history,plan.operations,command) : await validateModelPlan({
       tree, command, plan, assets: usable.map(({ index, name, kind, origin }) => ({ index, name, kind, origin })),
     });
     if (operations.some(op => op.op === "clear_body")) {

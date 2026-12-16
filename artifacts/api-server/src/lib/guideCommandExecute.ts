@@ -1,3 +1,4 @@
+import {eventKey,trashPhotos} from "./guideCommandHistory";
 import { clearDescription } from "./guideDescriptionCleanup";
 import { emptyDescription } from "./itemBodyTranslations";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -157,9 +158,6 @@ export async function executePlan(input: {
   const done = new Set<number>();
   const results: OpResult[] = [];
   const placements: Parameters<typeof recordImportPlacements>[0] = [];
-  const audit = (action: string, entity: string, summary: string) =>
-    logChange({ tenantId: tenant.id, tenantName: tenant.name, action, entity, summary: `Agent · ${summary}`.slice(0, 200) });
-
   const parentId = (parent: Parent): string => {
     if ("id" in parent) return parent.id;
     const row = created.get(parent.ref);
@@ -189,7 +187,14 @@ export async function executePlan(input: {
   return { results, createdItems: placements.length };
 
   async function runOp(op: PreviewOp): Promise<void> {
+    const audit = (action:string,entity:string,summary:string,target = "id" in op ? op.id : "") =>
+      logChange({tenantId:plan.tenantId,action,entity,summary:`Agent · ${summary}`.slice(0,200),operationKey:eventKey(input.planId,op,target)});
     switch (op.op) {
+      case "remove_photos": {
+        if (!await trashPhotos(plan.tenantId,op)) throw new OpError("Vnos ali fotografije so se po predogledu spremenili. Pripravite nov načrt.");
+        await audit("delete","media-upload",`fotografije v košu (${op.count}) · ${op.label}`);
+        return;
+      }
       case "create_section": {
         const key = await uniqueSectionKey(tenant!.id, op.title);
         const [last] = await db.select({ n: sql<number>`coalesce(max(${sectionsTable.position}), -1) + 1` })
@@ -198,7 +203,7 @@ export async function executePlan(input: {
           tenantId: tenant!.id, key, title: sanitizePlain(op.title), icon: suggestCategoryIcon(op.title), position: Number(last?.n ?? 0),
         }).returning({ id: sectionsTable.id });
         created.set(op.ref, { id: section!.id, kind: "section" });
-        await audit("create", "section", `ustvarjen razdelek ${op.title}`);
+        await audit("create", "section", `ustvarjen razdelek ${op.title}`, section!.id);
         return;
       }
       case "trash_section": {
@@ -221,7 +226,7 @@ export async function executePlan(input: {
           exploreGroup: sibling?.group ?? SECTION_FALLBACK_GROUP[section.key] ?? "experiences",
         });
         created.set(op.ref, { id: category.id, kind: "category" });
-        await audit("create", "category", `ustvarjena kategorija ${op.name}`);
+        await audit("create", "category", `ustvarjena kategorija ${op.name}`, category.id);
         return;
       }
       case "trash_category": {
@@ -245,7 +250,7 @@ export async function executePlan(input: {
           itemId: item!.id, tenantId: tenant!.id, title: op.title, sectionKey: owned.sectionKey,
           categoryKey: owned.category.key ?? owned.category.id, categoryLabel: owned.category.label,
         });
-        await audit("create", "item", `ustvarjen vnos ${op.title}`);
+        await audit("create", "item", `ustvarjen vnos ${op.title}`, item!.id);
         return;
       }
       case "clear_body": {
@@ -306,7 +311,7 @@ export async function executePlan(input: {
           admission.release();
           invalidateMediaUsage();
         }
-        await audit("create", "media-upload", `dodana predstavnost · ${item.title ?? "vnos"}`);
+        await audit("create", "media-upload", `dodana predstavnost · ${item.title ?? "vnos"}`, itemId);
         return;
       }
       case "copy_item": {
@@ -314,8 +319,7 @@ export async function executePlan(input: {
         const owned = await activeCategoryOf(tenant!.id, categoryId);
         if (!owned) throw new OpError("Ciljna kategorija ne obstaja več.");
         const id = await copyItemInto(target, op.sourceId, categoryId, op.withMedia);
-        await audit("create", "item", "kopiran vnos iz drugega vodnika");
-        void id;
+        await audit("create", "item", "kopiran vnos iz drugega vodnika",id);
         return;
       }
       case "copy_media": {
@@ -340,7 +344,7 @@ export async function executePlan(input: {
           admission.release();
           invalidateMediaUsage();
         }
-        await audit("create", "media-upload", `kopirane predstavnosti · ${item.title ?? "vnos"}`);
+        await audit("create", "media-upload", `kopirane predstavnosti · ${item.title ?? "vnos"}`, itemId);
         return;
       }
       case "copy_category": {
@@ -369,7 +373,7 @@ export async function executePlan(input: {
           .where(and(eq(itemsTable.categoryId, source.category.id), isNull(itemsTable.deletedAt)))
           .orderBy(asc(itemsTable.position));
         for (const row of items) await copyItemInto(target, row.id, category.id, true);
-        await audit("create", "category", `kopirana kategorija ${source.category.label} (${items.length} vnosov)`);
+        await audit("create", "category", `kopirana kategorija ${source.category.label} (${items.length} vnosov)`, category.id);
         return;
       }
       case "remember": {
@@ -377,6 +381,7 @@ export async function executePlan(input: {
           kind: "rule", subject: op.rule, sectionKey: "", categoryKey: null, categoryLabel: "pravilo",
           source: "operator", tenantId: tenant!.id,
         });
+        if (lesson) await audit("create","rule","shranjeno pravilo");
         if (!lesson) throw new OpError("Pravila ni bilo mogoče shraniti.");
         return;
       }

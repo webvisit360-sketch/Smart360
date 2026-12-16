@@ -124,3 +124,5 @@ Ob potrjenem izbrisu celotnega slovenskega opisa vnosa se odstranijo tudi prevod
 
 ### Ukaz — namen in pregled osnutka
 Operater lahko v »Ukaz« tudi vpraša po stanju vnosov. Pregled se izračuna na celotnem izbranem delu osnutka, brez načrta za izvedbo. Model prejme podatke o prisotnosti opisov in jezikov, zastarelosti, številu slik in videov v galeriji ter izpolnjenosti polj, ne vsebine teh polj. Pri čiščenju ostankov prevodov po kopiranju je merilo prazen slovenski opis, ne domnevno poreklo podatkov. »Zapomni si: …« predlaga pravilo za vse vodnike, ne izvede sprememb. Potrjena pravila se prikažejo v Izkušnjah.
+
+»Ukaz« — dnevni spomin: za vsak vodnik uporablja potrjene operaterske posege iz dnevnika zadnjih 24 ur in celotnega današnjega dne po Europe/Ljubljana. »Kaj si delal danes?« je pregled brez sprememb. Predhodnih posegov brez zanesljive povezave do vnosov agent ne rekonstruira. Na ločeno zahtevo lahko po dvojni potrditvi premakne fotografije iz izbranih galerij v koš kot ločene skrite vnose. Videi ostanejo; spremenjeno galerijo je treba znova pregledati.
