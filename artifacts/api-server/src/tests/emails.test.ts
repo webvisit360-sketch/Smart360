@@ -20,9 +20,9 @@ import {
   buildPublishedEmailBody,
 } from "../lib/lifecycleEmails";
 
-process.env["ORDER_EMAIL_FROM"] = "info@webvisit360.com";
+process.env["ORDER_EMAIL_FROM"] = "hello@smart360.info";
 
-const FROM = "Smart360 <info@webvisit360.com>";
+const FROM = "Smart360 <hello@smart360.info>";
 
 test("raw operator enquiry has prose only, without introducing branding", () => {
   const html = buildEnquiryEmail({
@@ -61,7 +61,7 @@ function allSix() {
         FROM,
       ),
     ],
-    ["order", buildEmailBody(ORDER, "info@webvisit360.com")],
+    ["order", buildEmailBody(ORDER, "hello@smart360.info")],
     [
       "message",
       buildMessageEmailBody(
@@ -72,7 +72,7 @@ function allSix() {
           messageId: "m-1",
           threadRef: "t-1",
         },
-        "info@webvisit360.com",
+        "hello@smart360.info",
       ),
     ],
     [
@@ -93,7 +93,7 @@ function allSix() {
       buildResetEmailBody(
         "melita.pu@gmail.com",
         resetLink("tok"),
-        `${HOST_RESET_FROM_NAME} <info@webvisit360.com>`,
+        `${HOST_RESET_FROM_NAME} <hello@smart360.info>`,
       ),
     ],
     [
@@ -108,7 +108,7 @@ function allSix() {
 
 describe("approved subjects and preview lines (emaili-gostitelju)", () => {
   test("order: subject + preview match the file", () => {
-    const b = buildEmailBody(ORDER, "info@webvisit360.com");
+    const b = buildEmailBody(ORDER, "hello@smart360.info");
     assert.equal(b["subject"], "Novo naročilo · Apartma 3 · SUP — dnevni najem");
     assert.ok((b["html"] as string).includes("Ana Novak, 2 × · odprite portal za potrditev"));
   });
@@ -128,12 +128,12 @@ describe("approved subjects and preview lines (emaili-gostitelju)", () => {
     assert.ok(html.includes("Povezava velja 72 ur"));
     assert.ok(
       html.includes(
-        "To sporočilo pošilja Smart360 prek svojega poštnega sistema na domeni webvisit360.com. Povezava vodi na smart360.info.",
+        "To sporočilo pošilja Smart360 prek svojega poštnega sistema na domeni smart360.info. Povezava vodi na smart360.info.",
       ),
     );
     assert.ok(
       text.includes(
-        "This message is sent by Smart360 through its mail system at webvisit360.com. The link points to smart360.info.",
+        "This message is sent by Smart360 through its mail system at smart360.info. The link points to smart360.info.",
       ),
     );
   });
@@ -177,12 +177,12 @@ describe("approved subjects and preview lines (emaili-gostitelju)", () => {
     assert.ok(html.includes("/portal/povabilo?token=welcome-abc"), "uses invite page");
     assert.ok(
       html.includes(
-        "To sporočilo pošilja Smart360 prek svojega poštnega sistema na domeni webvisit360.com. Povezava vodi na smart360.info.",
+        "To sporočilo pošilja Smart360 prek svojega poštnega sistema na domeni smart360.info. Povezava vodi na smart360.info.",
       ),
     );
     assert.ok(
       (b["text"] as string).includes(
-        "This message is sent by Smart360 through its mail system at webvisit360.com. The link points to smart360.info.",
+        "This message is sent by Smart360 through its mail system at smart360.info. The link points to smart360.info.",
       ),
     );
   });
@@ -245,11 +245,11 @@ describe("global rules hold for every template", () => {
     test(`${name}: unified Smart360 sender`, () => {
       assert.equal(
         (body as Record<string, unknown>)["from"],
-        "Smart360 <info@webvisit360.com>",
+        "Smart360 <hello@smart360.info>",
       );
       assert.equal(
         (body as Record<string, unknown>)["reply_to"],
-        "info@webvisit360.com",
+        "hello@smart360.info",
       );
     });
 

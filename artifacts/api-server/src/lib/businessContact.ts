@@ -1,2 +1,2 @@
-export const BUSINESS_CONTACT_EMAIL = "smart360hq@gmail.com";
-export const HOST_NOTIFICATION_REPLY_TO = "info@webvisit360.com";
+export const BUSINESS_CONTACT_EMAIL = "hello@smart360.info";
+export const HOST_NOTIFICATION_REPLY_TO = BUSINESS_CONTACT_EMAIL;

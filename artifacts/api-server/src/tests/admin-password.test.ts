@@ -316,6 +316,6 @@ test("operator password security scope", { concurrency: false }, async (t) => {
     }
     assert.equal(bodies.length, 4);
     assert.ok(bodies.every((body) => JSON.stringify(body.to) === JSON.stringify([ADMIN_SECURITY_MAILBOX])));
-    assert.ok(bodies.every((body) => body.from === "Smart360 <info@webvisit360.com>"));
+    assert.ok(bodies.every((body) => body.from === "Smart360 <hello@smart360.info>"));
   });
 });

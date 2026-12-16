@@ -1,4 +1,4 @@
-import { HOST_NOTIFICATION_REPLY_TO } from "./businessContact";
+import { BUSINESS_CONTACT_EMAIL, HOST_NOTIFICATION_REPLY_TO } from "./businessContact";
 import { cta, p as par, renderEmail, rows, small } from "./emailTemplate";
 import { emailFrom } from "./orderEmail";
 import {
@@ -9,17 +9,17 @@ import {
 
 const FROM_NAME = "Smart360";
 const CONCIERGE_COPY =
-  "Vaš digitalni vodnik v celoti pripravljamo in urejamo mi — vam ni treba storiti ničesar. Vse spremembe, dopolnitve ali fotografije nam kadar koli pošljite na info@webvisit360.com in jih vnesemo za vas.";
+  `Vaš digitalni vodnik v celoti pripravljamo in urejamo mi — vam ni treba storiti ničesar. Vse spremembe, dopolnitve ali fotografije nam kadar koli pošljite na ${BUSINESS_CONTACT_EMAIL} in jih vnesemo za vas.`;
 const AGENCY_FOOTER = [
   "Smart360 · Agencija Sinhron d.o.o.",
-  "Tomšičeva ulica 12, SI-2310 Slovenska Bistrica · info@webvisit360.com",
+  `Tomšičeva ulica 12, SI-2310 Slovenska Bistrica · ${BUSINESS_CONTACT_EMAIL}`,
 ];
 const INVITATION_SENDER_NOTE_SL =
-  "To sporočilo pošilja Smart360 prek svojega poštnega sistema na domeni webvisit360.com. Povezava vodi na smart360.info.";
+  "To sporočilo pošilja Smart360 prek svojega poštnega sistema na domeni smart360.info. Povezava vodi na smart360.info.";
 const INVITATION_SENDER_NOTE_EN =
-  "This message is sent by Smart360 through its mail system at webvisit360.com. The link points to smart360.info.";
+  "This message is sent by Smart360 through its mail system at smart360.info. The link points to smart360.info.";
 
-export const CONCIERGE_WELCOME_REPLY_TO = "info@webvisit360.com";
+export const CONCIERGE_WELCOME_REPLY_TO = BUSINESS_CONTACT_EMAIL;
 
 export interface ConciergeWelcomeEmailRenderPayload {
   tenantName: string;

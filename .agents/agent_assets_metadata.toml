@@ -3508,3 +3508,17 @@ mtime_ms = 1793232689816
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:6a95e2a2-fcfe-4a45-a4ef-09fa9618fe02/bd8b0af9-6776-40f9-9a3a-c1ff051c2356/a7e97903-93b7-42ab-aa76-f489caa89edc"
 storage_version_token = "1793232761875166"
 content_type = "text/html"
+
+[[outputs]]
+id = "QUtikrkf_VQVwNuUqiEli"
+uri = "file://docs/smart360-resend-dns.html"
+type = "html"
+title = "NEOSERV – DNS za pošiljanje Smart360"
+description = "Štirje zapisi iz vašega računa Resend. Za prejemanje potrebujemo še ločene zapise Zoho."
+logical_id = "cee4c3fe-f7f8-4e24-a492-0ac8d342b982"
+content_hash = "sha256:db1037b6c722045a9fd6ae5f210de71fc8f1406872a28b8411dee6f3ebcee470"
+size = 1533
+mtime_ms = 1797450188090
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:6a95e2a2-fcfe-4a45-a4ef-09fa9618fe02/cee4c3fe-f7f8-4e24-a492-0ac8d342b982/e3ba106e-4cce-486c-b5ad-90d4e5fc941e"
+storage_version_token = "1797450189254957"
+content_type = "text/html"

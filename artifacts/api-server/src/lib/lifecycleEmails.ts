@@ -10,7 +10,7 @@
  * message notifications: 2xx → { ok: true }, anything else → { ok: false },
  * logs carry no recipient address and no token.
  */
-import { HOST_NOTIFICATION_REPLY_TO } from "./businessContact";
+import { BUSINESS_CONTACT_EMAIL, HOST_NOTIFICATION_REPLY_TO } from "./businessContact";
 import { logger } from "./logger";
 import { emailFrom as verifiedFrom } from "./orderEmail";
 import { cta, displayHost, p as par, renderEmail, rows, small } from "./emailTemplate";
@@ -24,13 +24,13 @@ export const LIFECYCLE_FROM_NAME = "Smart360";
 
 const AGENCY_FOOTER = [
   "Smart360 · Agencija Sinhron d.o.o.",
-  "Tomšičeva ulica 12, SI-2310 Slovenska Bistrica · info@webvisit360.com",
+  `Tomšičeva ulica 12, SI-2310 Slovenska Bistrica · ${BUSINESS_CONTACT_EMAIL}`,
 ];
 
 export const INVITATION_SENDER_NOTE_SL =
-  "To sporočilo pošilja Smart360 prek svojega poštnega sistema na domeni webvisit360.com. Povezava vodi na smart360.info.";
+  "To sporočilo pošilja Smart360 prek svojega poštnega sistema na domeni smart360.info. Povezava vodi na smart360.info.";
 export const INVITATION_SENDER_NOTE_EN =
-  "This message is sent by Smart360 through its mail system at webvisit360.com. The link points to smart360.info.";
+  "This message is sent by Smart360 through its mail system at smart360.info. The link points to smart360.info.";
 
 function fromHeader(): string {
   return `${LIFECYCLE_FROM_NAME} <${verifiedFrom()}>`;

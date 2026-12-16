@@ -91,4 +91,4 @@
 - [Guide twin + update mode](guide-twin-update.md) — overwrite only explicit fields after old→new preview; offer lists replaced whole; normal import stays fill-only.
 - [Admin help coverage](admin-help-coverage.md) — help is dictionary-driven and silent on gaps; disabled buttons must stay hoverable; audit labels via AST.
 - [Guide command agent](guide-command-agent.md) — operator »Ukaz« writes guide draft only after preview + second confirm; soft deletes, once-only plans.
-- [Resend domain verification](resend-domain-verification.md) — 400 "domain not verified" = all mail fails; test only to delivered@resend.dev; owner fixes DNS in Resend.
+- [Resend domain verification](resend-domain-verification.md) — Forge CNAME may be required by Resend; check direct sending rights separately from connector status.

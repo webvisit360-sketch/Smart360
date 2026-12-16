@@ -1,3 +1,4 @@
+import { BUSINESS_CONTACT_EMAIL } from "./businessContact";
 import { emailFrom } from "./orderEmail";
 import { p, renderEmail, small } from "./emailTemplate";
 import { logger } from "./logger";
@@ -49,7 +50,7 @@ export function buildAdminSecurityEmail(event: AdminSecurityEvent) {
     ],
     footerLines: [
       "Smart360 · Agencija Sinhron d.o.o.",
-      "Tomšičeva ulica 12, SI-2310 Slovenska Bistrica · info@webvisit360.com",
+      `Tomšičeva ulica 12, SI-2310 Slovenska Bistrica · ${BUSINESS_CONTACT_EMAIL}`,
     ],
   });
   return {

@@ -72,7 +72,7 @@ test("reset e-mail is addressed to the host and carries the token link", () => {
   const body = buildResetEmailBody(
     "gostitelj@example.com",
     resetLink("TOKEN123"),
-    `${HOST_RESET_FROM_NAME} <info@webvisit360.com>`,
+    `${HOST_RESET_FROM_NAME} <hello@smart360.info>`,
   );
   assert.deepEqual(body.to, ["gostitelj@example.com"]);
   assert.ok(body.from.startsWith(HOST_RESET_FROM_NAME));

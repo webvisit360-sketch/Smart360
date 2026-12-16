@@ -16,12 +16,12 @@
  * buildEmailHeaders / buildEmailBody are exported as pure functions so tests
  * can verify the exact outbound header name and payload without I/O.
  */
-import { HOST_NOTIFICATION_REPLY_TO } from "./businessContact";
+import { BUSINESS_CONTACT_EMAIL, HOST_NOTIFICATION_REPLY_TO } from "./businessContact";
 import { logger } from "./logger";
 import { cta, p as par, portalUrl, renderEmail, rows, small } from "./emailTemplate";
 import { deliverResend } from "./resendDelivery";
 
-export const ORDER_EMAIL_FROM_ADDRESS = "info@webvisit360.com";
+export const ORDER_EMAIL_FROM_ADDRESS = BUSINESS_CONTACT_EMAIL;
 export const ORDER_EMAIL_FROM_NAME = "Smart360";
 
 /**

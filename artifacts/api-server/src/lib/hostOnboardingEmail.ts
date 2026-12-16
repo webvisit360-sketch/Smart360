@@ -1,8 +1,9 @@
+import { BUSINESS_CONTACT_EMAIL } from "./businessContact";
 import { deliverResend } from "./resendDelivery";
 import { p as par, renderEmail, rows } from "./emailTemplate";
 
-const FROM_EMAIL = "info@webvisit360.com";
-export const HOST_ONBOARDING_OPERATOR_EMAIL = "info@webvisit360.com";
+const FROM_EMAIL = BUSINESS_CONTACT_EMAIL;
+export const HOST_ONBOARDING_OPERATOR_EMAIL = BUSINESS_CONTACT_EMAIL;
 
 export type HostOnboardingEmailResult =
   | { ok: true; providerMessageId: string | null }
@@ -41,7 +42,7 @@ export function buildHostOnboardingEmail(propertyName: string, tenantId: string,
     ],
     footerLines: [
       "Smart360 · Agencija Sinhron d.o.o.",
-      "Tomšičeva ulica 12, SI-2310 Slovenska Bistrica · info@webvisit360.com",
+      `Tomšičeva ulica 12, SI-2310 Slovenska Bistrica · ${BUSINESS_CONTACT_EMAIL}`,
     ],
   });
   return {

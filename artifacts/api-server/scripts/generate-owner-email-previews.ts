@@ -21,7 +21,7 @@ const previews = [
   ["gril-dobrodosli-samostojno", buildWelcomeEmailBody({
     to: "preview-recipient@example.invalid", propertyName: "Apartmaji Gril",
     setPasswordUrl: deadLink,
-  }, "Smart360 <info@webvisit360.com>").html, "self-service.html"],
+  }, "Smart360 <hello@smart360.info>").html, "self-service.html"],
   ["gril-dobrodosli-ureja-smart360", renderConciergeWelcomeEmail({
     tenantName: "Apartmaji Gril", guideUrl: deadLink,
   }).html, "concierge.html"],

@@ -60,7 +60,7 @@ describe("direct Resend transport", () => {
     };
 
     const result = await deliverResend(
-      { from: "Smart360 <info@webvisit360.com>", to: ["host@example.com"] },
+      { from: "Smart360 <hello@smart360.info>", to: ["host@example.com"] },
       { idempotencyKey: "order-123" },
     );
     assert.deepEqual(result, { ok: true, providerMessageId: "email_123" });
@@ -73,7 +73,7 @@ describe("direct Resend transport", () => {
     });
     assert.equal(
       request?.init?.body,
-      JSON.stringify({ from: "Smart360 <info@webvisit360.com>", to: ["host@example.com"] }),
+      JSON.stringify({ from: "Smart360 <hello@smart360.info>", to: ["host@example.com"] }),
     );
   });
 

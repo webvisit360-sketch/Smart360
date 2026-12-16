@@ -1,5 +1,5 @@
 import { rpOrigin } from "./adminAuth";
-import { HOST_NOTIFICATION_REPLY_TO } from "./businessContact";
+import { BUSINESS_CONTACT_EMAIL, HOST_NOTIFICATION_REPLY_TO } from "./businessContact";
 import { logger } from "./logger";
 import { cta, p as par, renderEmail, small } from "./emailTemplate";
 import { deliverResend } from "./resendDelivery";
@@ -20,8 +20,8 @@ export const HOST_RESET_FROM_NAME = "Smart360";
 function emailFrom(): string {
   const addr = process.env["ORDER_EMAIL_FROM"];
   if (!addr) throw new Error("ORDER_EMAIL_FROM must be set");
-  if (addr !== "info@webvisit360.com") {
-    throw new Error("ORDER_EMAIL_FROM must be info@webvisit360.com");
+  if (addr !== BUSINESS_CONTACT_EMAIL) {
+    throw new Error(`ORDER_EMAIL_FROM must be ${BUSINESS_CONTACT_EMAIL}`);
   }
   return `${HOST_RESET_FROM_NAME} <${addr}>`;
 }

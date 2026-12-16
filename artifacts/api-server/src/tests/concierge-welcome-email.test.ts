@@ -14,7 +14,7 @@ import { buildWelcomeEmailBody } from "../lib/lifecycleEmails";
 import { renderReadyNotice } from "../lib/guideReadyNotice";
 
 const EXACT_COPY =
-  "Vaš digitalni vodnik v celoti pripravljamo in urejamo mi — vam ni treba storiti ničesar. Vse spremembe, dopolnitve ali fotografije nam kadar koli pošljite na info@webvisit360.com in jih vnesemo za vas.";
+  "Vaš digitalni vodnik v celoti pripravljamo in urejamo mi — vam ni treba storiti ničesar. Vse spremembe, dopolnitve ali fotografije nam kadar koli pošljite na hello@smart360.info in jih vnesemo za vas.";
 const FIXTURE = {
   recipient: "host@example.com",
   tenantName: "Apartmaji Gril",
@@ -41,7 +41,7 @@ describe("concierge welcome email", () => {
       buildWelcomeEmailBody({
         to: "preview@example.invalid", propertyName: "Apartmaji Gril",
         setPasswordUrl: "https://preview.invalid/disabled-example",
-      }, "Smart360 <info@webvisit360.com>").html,
+      }, "Smart360 <hello@smart360.info>").html,
       renderConciergeWelcomeEmail({ tenantName: "Apartmaji Gril", guideUrl: url }).html,
       (await renderReadyNotice({ tenantName: "Apartmaji Gril", slug: "glamping-gril", guideUrl: url, mode: "self_service" })).html,
       (await renderReadyNotice({ tenantName: "Apartmaji Gril", slug: "glamping-gril", guideUrl: url, mode: "concierge" })).html,
@@ -102,7 +102,7 @@ describe("concierge welcome email", () => {
   });
 
   test("sender passes the same rendered body to shared delivery without real I/O", async () => {
-    process.env["ORDER_EMAIL_FROM"] = "info@webvisit360.com";
+    process.env["ORDER_EMAIL_FROM"] = "hello@smart360.info";
     let captured: ConciergeWelcomeEmailBody | null = null;
     let capturedKey: string | undefined;
     _setConciergeWelcomeDeliveryOverride(async (body, options) => {
@@ -114,14 +114,14 @@ describe("concierge welcome email", () => {
     const result = await sendConciergeWelcomeEmail(FIXTURE, "concierge-welcome-fixture");
     assert.deepEqual(result, { ok: true, providerMessageId: "test-only-id" });
     assert.deepEqual(captured, {
-      from: "Smart360 <info@webvisit360.com>",
+      from: "Smart360 <hello@smart360.info>",
       reply_to: CONCIERGE_WELCOME_REPLY_TO,
       to: [FIXTURE.recipient],
       ...renderConciergeWelcomeEmail(FIXTURE),
     });
     assert.equal(
       (captured as ConciergeWelcomeEmailBody | null)?.reply_to,
-      "info@webvisit360.com",
+      "hello@smart360.info",
     );
     assert.equal(capturedKey, "concierge-welcome-fixture");
   });
@@ -145,7 +145,7 @@ describe("concierge welcome email", () => {
       to: "preview-recipient@example.invalid",
       propertyName: "Apartmaji Gril",
       setPasswordUrl: disabledUrl,
-    }, "Smart360 <info@webvisit360.com>");
+    }, "Smart360 <hello@smart360.info>");
     const concierge = renderConciergeWelcomeEmail({
       tenantName: "Apartmaji Gril",
       guideUrl: disabledUrl,
@@ -159,14 +159,16 @@ describe("concierge welcome email", () => {
       "utf8",
     ).trimEnd();
 
-    assert.equal(selfServicePreview, selfService.html);
-    assert.equal(conciergePreview, concierge.html);
+    // Historical approvals stay immutable. Only the public mailbox and domain changed.
+    const currentContact = (html: string) => html.replaceAll("info@webvisit360.com", "hello@smart360.info").replaceAll("webvisit360.com", "smart360.info");
+    assert.equal(currentContact(selfServicePreview), selfService.html);
+    assert.equal(currentContact(conciergePreview), concierge.html);
     // Keep the historical approval fixtures untouched, and prove the signature
     // row is the only change to their full message HTML.
     for (const [filename, html] of [["self-service.html", selfService.html], ["concierge.html", concierge.html]]) {
       const before = readFileSync(new URL(`../../../../previews/management-mode/${filename}`, import.meta.url), "utf8").trimEnd();
       const withoutSignature = html.replace(/<tr><td height="4"[^>]*><img src="https:\/\/smart360\.info\/brand\/smart360-email-signature-r14-1116x8\.png\?v=tour-1"[^>]*><\/td><\/tr>\n/, "");
-      assert.equal(withoutSignature, before, "No other welcome email changes");
+      assert.equal(withoutSignature, currentContact(before), "No other welcome email changes");
     }
     assert.ok(selfServicePreview.includes(disabledUrl));
     assert.ok(conciergePreview.includes(disabledUrl));

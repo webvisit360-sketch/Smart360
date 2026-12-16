@@ -4,7 +4,7 @@ import { BrandLockup } from "@/components/brand-lockup";
 import "./enquiry.css";
 
 const propertyTypes = ["Apartma", "Hiša do 6 enot", "Kamp", "Hotel"] as const;
-const BUSINESS_CONTACT_EMAIL = "smart360hq@gmail.com";
+const BUSINESS_CONTACT_EMAIL = "hello@smart360.info";
 const ringSvg = enquiryHtml.match(/<div class="bgring"[^>]*>([\s\S]*?<\/svg>)<\/div>/)?.[1] ?? "";
 
 export default function EnquiryPage() {

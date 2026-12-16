@@ -250,8 +250,8 @@ describe("buildMessageEmailBody (PII safety)", () => {
   });
 
   test("from field contains correct sender name and address", () => {
-    const body = buildMessageEmailBody(payload, "info@webvisit360.com");
-    assert.ok((body["from"] as string).includes("info@webvisit360.com"));
+    const body = buildMessageEmailBody(payload, "hello@smart360.info");
+    assert.ok((body["from"] as string).includes("hello@smart360.info"));
     assert.ok((body["from"] as string).includes("Smart360"));
   });
 

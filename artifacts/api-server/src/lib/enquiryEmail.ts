@@ -2,7 +2,7 @@ import { logger } from "./logger";
 import { BUSINESS_CONTACT_EMAIL } from "./businessContact";
 import { deliverResend } from "./resendDelivery";
 
-const FROM_EMAIL = "info@webvisit360.com";
+const FROM_EMAIL = BUSINESS_CONTACT_EMAIL;
 
 export type Enquiry = {
   name: string;

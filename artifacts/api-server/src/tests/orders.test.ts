@@ -704,7 +704,7 @@ describe("buildEmailBody", () => {
 
   test("reply-to is the configured host notification address", () => {
     const body = buildEmailBody(BASE_PAYLOAD, ORDER_EMAIL_FROM_ADDRESS);
-    assert.equal(body["reply_to"], "info@webvisit360.com");
+    assert.equal(body["reply_to"], "hello@smart360.info");
   });
 
   test("to is an array containing the payload.to address", () => {

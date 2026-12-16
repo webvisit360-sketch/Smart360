@@ -26,7 +26,7 @@ packages = ["chromium", "freetype", "ghostscript", "gumbo", "harfbuzz", "jbig2de
 [userenv]
 
 [userenv.shared]
-ORDER_EMAIL_FROM = "info@webvisit360.com"
+ORDER_EMAIL_FROM = "hello@smart360.info"
 
 [userenv.production]
 APP_DOMAIN = "smart360.info"
