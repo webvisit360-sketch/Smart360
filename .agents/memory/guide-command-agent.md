@@ -6,3 +6,7 @@ description: Rules for the operator-only »Ukaz« mode that writes directly to a
 **Why:** owner wants a main agent that executes placements, copies and create/delete in the admin.
 **How to apply:** keep preview write-free; staged plan is claimed once (409 on reuse); every target re-checked against the tenant at execution; deletes are always soft (trash); cross-guide copies use isolated file copies; learning only via operator-confirmed "remember" rules and placements, never facts.
 - Model asks back instead of guessing when a source guide name is ambiguous (two "Apartmaji Meli Pu" tenants exist in dev) — expected, not a bug.
+
+The owner approved one exception to trash-only deletion: clearing an entire Slovenian item description also clears its translations on save. Agent commands may selectively clear just descriptions in specified languages, not titles or media.
+**Why:** a duplicated guide can retain descriptions from the source accommodation in other languages even after the Slovenian text is removed.
+**How to apply:** edits to nonempty text only mark translations stale. Existing translations without a source need explicit review; no backfill. A remembered instruction can guide the preview, never authorize deletion.

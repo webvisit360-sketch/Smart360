@@ -118,3 +118,6 @@ The Smart360 brand tagline is always English and never translated: “Everything
 - Komunikacija v slovenščini.
 - Baza mora biti v EU — ob objavi (publish) je treba v Advanced settings izbrati regijo Europe (nepovratno). Opomni uporabnika ob vsakem predlogu objave.
   - Stanje 11. 12. 2026: lastnik je v Publishing → Infrastructure potrdil geografijo **Europe**. Pri nadaljnjih objavah izbire regije ni več in opomnika ni treba ponavljati.
+
+## Opisi in prevodi (16. 12. 2026)
+Ob potrjenem izbrisu celotnega slovenskega opisa vnosa se odstranijo tudi prevodi tega opisa (vključno s odstavki); vsebinska sprememba jih le označi kot zastarele. Naslovi in ločene priloge ostanejo. **Agent → Ukaz** (samo operater): izbris opisov po jeziku, območju in izjemah je ločen načrt z izborom in dvojno potrditvijo. Besedila se odstranijo trajno iz osnutka, ne v koš. Gumb »Prevodi brez slovenskega opisa« pripravi ukaz brez klica modela; vnose samo s starimi prevodi odstavkov je treba posebej izbrati. Gostje vidijo spremembe po objavi vodnika.

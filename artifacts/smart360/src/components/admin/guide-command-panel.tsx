@@ -21,6 +21,9 @@ type Operation = {
   label: string;
   detail: string | null;
   danger: boolean;
+  languages?: string[];
+  clearSl?: boolean;
+  reviewOnly?: boolean;
   dependsOn: number[];
 };
 type Line = { what: string; where?: string; reason?: string };
@@ -74,7 +77,7 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
       if (!res.ok) { setError(previewError(res.status)); return; }
       const next = await res.json() as Preview;
       setPreview(next);
-      setSelected(new Set(next.operations.map((op) => op.index)));
+      setSelected(new Set(next.operations.filter(op => !op.reviewOnly).map((op) => op.index)));
     } catch {
       setError("Povezava ni uspela. Poskusite znova.");
     } finally {
@@ -91,6 +94,10 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
     return out;
   })();
   const deletions = (preview?.operations ?? []).filter((op) => op.danger && effective.has(op.index)).length;
+
+  const descriptions = preview?.operations.some(op => op.op === "clear_body");
+  const chosen = preview?.operations.filter(op => op.op === "clear_body" && effective.has(op.index)) ?? [];
+  const totals = `Vnosi: ${chosen.length} · Slovenski opisi: ${chosen.filter(op => op.clearSl).length} · Prevodi: ${chosen.reduce((sum, op) => sum + (op.languages?.length ?? 0), 0)}`;
 
   const toggle = (index: number) => setSelected((prev) => {
     const next = new Set(prev);
@@ -130,7 +137,7 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
       <ul className="space-y-1.5 text-sm">
         {results.map((row) => <li key={row.index} className="flex items-start gap-2 rounded-[8px] border px-3 py-2" style={{ borderColor: row.ok ? "#E8EBE6" : WARN }}>
           {row.ok ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-[#157347]" /> : <XCircle className="w-4 h-4 mt-0.5 shrink-0" style={{ color: WARN }} />}
-          <span className="min-w-0 break-words">{row.label}{row.message && <span className="block text-xs text-[#66716A]">{row.message}</span>}</span>
+          <span className="min-w-0 break-words">{row.label}{descriptions && <span className="block text-xs">{preview?.operations.find(op => op.index === row.index)?.detail}</span>}{row.message && <span className="block text-xs text-[#66716A]">{row.message}</span>}</span>
         </li>)}
       </ul>
       <div className="flex justify-end gap-2">
@@ -143,8 +150,17 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
   if (preview) {
     return <div className="space-y-3" data-testid="command-preview">
       <p className="text-sm text-[#121A14] break-words">{preview.summary}</p>
+      {descriptions && <div className="space-y-1 text-sm">
+        <p aria-live="polite" className="font-semibold">{totals}</p>
+        {preview.operations.some(op => op.reviewOnly) && <p>Vnosi samo s starejšimi odstavki na začetku niso označeni. Preglejte jih posebej.</p>}
+        <p>Za izbris: 0 naslovov, 0 fotografij, 0 podstrani. Izbris besedil je trajen.</p>
+        <Button type="button" size="sm" variant="outline" disabled={busy} data-help="Spremeni izbor vnosov za izbris opisov."
+          onClick={() => setSelected(new Set(effective.size === preview.operations.length ? [] : preview.operations.map(op => op.index)))}>
+          {effective.size === preview.operations.length ? "Odznači vse" : "Izberi vse"}
+        </Button>
+      </div>}
       {[...preview.notes, ...preview.rejected].length > 0 && <ul className="space-y-1 text-sm">
-        {[...preview.notes, ...preview.rejected].map((note, i) => <li key={i} className="rounded-[8px] border px-3 py-2 break-words" style={{ borderColor: WARN }}>{note}</li>)}
+      {[...preview.notes, ...preview.rejected].map((note, i) => <li key={i} className="rounded-[8px] border px-3 py-2 break-words" style={{ borderColor: WARN }}>{note}</li>)}
       </ul>}
       {preview.operations.length === 0
         ? <p className="text-sm text-[#66716A]">Agent ni predlagal nobene spremembe. Ukaz dopolnite in ga pošljite znova.</p>
@@ -154,9 +170,9 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
             return <li key={op.index}>
               <label className="flex items-start gap-2 rounded-[8px] border px-3 py-2 cursor-pointer" style={{ borderColor: op.danger ? WARN : "#E8EBE6" }} data-testid="command-operation">
                 <input type="checkbox" className="mt-1 accent-[#157347]" checked={selected.has(op.index)} disabled={busy} onChange={() => toggle(op.index)}
-                  data-help={op.danger ? "Označeno: element se po potrditvi premakne v koš (obnovljivo 30 dni)." : "Označite spremembe, ki naj jih agent izvede."} />
+                  data-help={op.op === "clear_body" ? "Po potrditvi se trajno izbrišejo samo opisi v navedenih jezikih." : op.danger ? "Označeno: element se po potrditvi premakne v koš (obnovljivo 30 dni)." : "Označite spremembe, ki naj jih agent izvede."} />
                 <span className="min-w-0 break-words">
-                  <span style={op.danger ? { color: WARN, fontWeight: 600 } : undefined}>{op.label}</span>
+                  <span style={op.danger ? { color: "#824900", fontWeight: 600 } : undefined}>{op.label}</span>
                   {op.detail && <span className="block text-xs text-[#66716A]">{op.detail}</span>}
                   {blocked && <span className="block text-xs" style={{ color: WARN }}>Ne bo izvedeno: nadrejena sprememba ni izbrana.</span>}
                 </span>
@@ -186,12 +202,13 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
             <AlertDialogTitle>Izvedem {effective.size} {effective.size === 1 ? "spremembo" : effective.size === 2 ? "spremembi" : effective.size <= 4 ? "spremembe" : "sprememb"}{deletions ? ` (od tega ${deletions} ${deletions === 1 ? "brisanje" : deletions === 2 ? "brisanji" : deletions <= 4 ? "brisanja" : "brisanj"})` : ""}?</AlertDialogTitle>
             <AlertDialogDescription className="space-y-2 text-left">
               <span className="block">Spremembe se zapišejo v osnutek vodnika. Gostje jih vidijo šele po objavi.</span>
-              {deletions > 0 && <span className="block font-semibold" style={{ color: WARN }}>Izbrisani elementi gredo v koš in jih lahko obnovite 30 dni.</span>}
+              {descriptions && <span className="block font-semibold">{preview.summary}<br />{totals}<br />Izbranih besedil ni mogoče obnoviti iz koša.</span>}
+              {!descriptions && deletions > 0 && <span className="block font-semibold" style={{ color: WARN }}>Izbrisani elementi gredo v koš in jih lahko obnovite 30 dni.</span>}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Prekliči</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void execute()} data-testid="button-command-confirm">Izvedi</AlertDialogAction>
+            <AlertDialogAction onClick={() => void execute()} data-testid="button-command-confirm">{descriptions ? "Potrdi brisanje" : "Izvedi"}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -207,6 +224,9 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
       data-testid="input-command-text"
       disabled={busy}
     />
+    <Button type="button" variant="outline" size="sm" className="max-w-full h-auto py-2 whitespace-normal" disabled={busy || !!text.trim() || !!files.length || !!urls.trim()}
+      data-help="V prazen ukaz vstavi pregled prevodov brez slovenskega opisa. Brisanje zahteva predogled in potrditev."
+      onClick={() => setText("Izbriši vse prevode, kjer slovenskega besedila ni več.")}>Prevodi brez slovenskega opisa</Button>
     <label className="block">
       <span className="flex items-center gap-1.5 text-sm font-medium text-[#121A14]"><Link2 className="w-4 h-4" />Spletne povezave</span>
       <textarea value={urls} onChange={(event) => setUrls(event.target.value)} disabled={busy}
@@ -229,7 +249,7 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
           className="rounded-full p-1 hover:bg-white" data-help="Odstrani to prilogo iz ukaza.">×</button>
       </li>)}
     </ul>}
-    <p className="text-xs text-[#66716A]">Agent lahko ustvari ali izbriše podstrani, kategorije in vnose, uredi naslov in besedilo vnosa, doda priložene fotografije in videe ter kopira vnose, kategorije in fotografije iz drugih vodnikov (vodnik imenujte v ukazu). Iz PDF-ja vzame besedilo in fotografije; PDF kot datoteka ne gre v vodnik. Najprej pokaže načrt, spremembe izvede šele po vaši dvojni potrditvi. Pravilo za prihodnje delo mu povejte z »Zapomni si: …«.</p>
+    <p className="text-xs text-[#66716A]">Za brisanje opisov navedite podstran, izjeme in jezike (npr. »Izbriši samo nemške in italijanske opise v Ponudbi«). Brez omejitve se predlagajo vsi jeziki. Agent lahko ustvari ali izbriše podstrani, kategorije in vnose, uredi naslov in besedilo vnosa, doda priložene fotografije in videe ter kopira vnose, kategorije in fotografije iz drugih vodnikov (vodnik imenujte v ukazu). Iz PDF-ja vzame besedilo in fotografije; PDF kot datoteka ne gre v vodnik. Najprej pokaže načrt, spremembe izvede šele po vaši dvojni potrditvi. Pravilo za prihodnje delo mu povejte z »Zapomni si: …«.</p>
     {errorBox}
     <div className="flex justify-end">
       <Button onClick={() => void submit()} disabled={busy || !text.trim()} data-testid="button-command-preview"

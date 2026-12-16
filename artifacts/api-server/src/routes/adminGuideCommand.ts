@@ -1,3 +1,4 @@
+import { directDescriptionPlan } from "../lib/guideDescriptionCleanup";
 import { Router, type IRouter } from "express";
 import multer from "multer";
 import sharp from "sharp";
@@ -163,7 +164,8 @@ router.post(
     });
     let result;
     try {
-      result = await guideCommandModel({ system: buildCommandSystemPrompt(), user, schema: COMMAND_SCHEMA, images: visuals });
+      const direct = !assets.length && !material && !skipped.length ? directDescriptionPlan(command, tree) : null;
+      result = direct ? { content: direct, inputTokens: 0, outputTokens: 0, costUsd: 0 } : await guideCommandModel({ system: buildCommandSystemPrompt(), user, schema: COMMAND_SCHEMA, images: visuals });
     } catch (error) {
       req.log.error({ err: error }, "guide command model failed");
       res.status(502).json({ error: "Agent ni odgovoril. Poskusite znova." });
@@ -174,8 +176,9 @@ router.post(
       return;
     }
     const { operations, rejected } = await validateModelPlan({
-      tree, plan: result.content, assets: usable.map(({ index, name, kind, origin }) => ({ index, name, kind, origin })),
+      tree, command, plan: result.content, assets: usable.map(({ index, name, kind, origin }) => ({ index, name, kind, origin })),
     });
+    if (operations.some(op => op.op === "clear_body")) result.content.summary = `»${tree.name}« – brisanje opisov. Naslovi, fotografije, videi, cene in podstrani ostanejo.`;
     const cost = { inputTokens: result.inputTokens, outputTokens: result.outputTokens, usd: result.costUsd };
     if (!operations.length) {
       res.json({ planId: null, summary: result.content.summary, notes: result.content.notes, rejected, operations: [], read, skipped, cost });

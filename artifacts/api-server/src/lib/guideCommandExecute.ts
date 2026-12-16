@@ -1,3 +1,5 @@
+import { clearDescription } from "./guideDescriptionCleanup";
+import { emptyDescription } from "./itemBodyTranslations";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   categoriesTable, db, itemsTable, mediaTable, sectionsTable, tenantsTable, translationsTable,
@@ -246,12 +248,20 @@ export async function executePlan(input: {
         await audit("create", "item", `ustvarjen vnos ${op.title}`);
         return;
       }
+      case "clear_body": {
+        if (!await clearDescription(tenant!.id, op)) throw new OpError("Vnos ali prevodi so se po predogledu spremenili. Pripravite nov načrt.");
+        await audit("update", "item", `izbris opisa (${[...(op.clearSl ? ["sl"] : []), ...op.languages].join(", ")}) · ${op.label}`);
+        return;
+      }
       case "update_item": {
         const item = await activeItemOf(tenant!.id, op.id);
         if (!item) throw new OpError("Vnos ne obstaja več.");
         const changes: { title?: string; body?: string } = {};
         if (op.title) changes.title = sanitizePlain(op.title);
-        if (op.body) changes.body = sanitizeBody(op.body);
+        if (op.body) {
+          changes.body = sanitizeBody(op.body);
+          if (emptyDescription(changes.body)) throw new OpError("Za izbris opisa uporabite ukaz za brisanje besedila.");
+        }
         await db.update(itemsTable).set(changes).where(eq(itemsTable.id, op.id));
         const changed = Object.entries(changes).filter(([key, value]) => item[key as "title" | "body"] !== value).map(([key]) => key);
         if (changed.length) {

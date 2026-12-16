@@ -71,6 +71,7 @@ import { PinPlacementMap } from "@/components/admin/kreator-proposal-queue";
 import {
   buildItemLanguageDrafts,
   changedItemTranslationWrites,
+  hasMeaningfulItemDraftText,
   draftsForItemTranslationRefresh,
   itemTranslationRefreshFields,
   mergeItemTranslationRefresh,
@@ -1328,6 +1329,7 @@ function OrdinaryItemDialog({ mode, tenantId, categoryId, sectionKey, category: 
   const creatorStatusReady = mode !== "edit" ||
     (!creatorStatus.isLoading && !creatorStatus.isError && creatorStatus.data !== undefined);
 
+  const clearsDescription = mode === "edit" && hasMeaningfulItemDraftText(item.body ?? "") && !hasMeaningfulItemDraftText(body);
   const handleSave = async () => {
     if (editingSchedule) {
       const error = validateSchedule(eventScheduleDraft);
@@ -1351,6 +1353,7 @@ function OrdinaryItemDialog({ mode, tenantId, categoryId, sectionKey, category: 
       alert("Razdalja mora biti nenegativno število metrov (ali prazno).");
       return;
     }
+    if (clearsDescription && !window.confirm("Izbrisali boste slovenski opis in vse njegove prevode, tudi morebitne ročne popravke. Naslovi in fotografije ostanejo. Besedila ne gredo v koš. Shranim spremembe?")) return;
     setBusy(true);
     try {
       if (mode === "create") {
@@ -1442,9 +1445,9 @@ function OrdinaryItemDialog({ mode, tenantId, categoryId, sectionKey, category: 
           allLanguageDrafts,
           translationsQuery.data ?? [],
           generatedTranslation?.fields ?? [],
-        );
+        ).filter(write => !clearsDescription || write.field === "title");
         await Promise.all(writes.map((data) => upsertTranslation(data)));
-        if (writes.length) {
+        if (writes.length || clearsDescription) {
           await queryClient.invalidateQueries({
             predicate: (query) => String(query.queryKey[0] ?? "").includes("translations"),
           });

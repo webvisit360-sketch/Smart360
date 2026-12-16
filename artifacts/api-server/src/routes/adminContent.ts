@@ -1,3 +1,4 @@
+import { syncDescription } from "../lib/itemBodyTranslations";
 import { learnFromItemMove } from "../lib/hostImportLessons";
 import { Router, type IRouter } from "express";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -1032,7 +1033,7 @@ router.patch("/admin/items/:id", async (req, res): Promise<void> => {
     // Serialize item edits with Creator writes (which also update this row).
     // Only the operator may row-lock Creator's projection: PostgreSQL requires
     // UPDATE privilege for FOR UPDATE, while the host has SELECT only.
-    await tx.select({ id: itemsTable.id }).from(itemsTable)
+    const [locked] = await tx.select({ id: itemsTable.id, body: itemsTable.body }).from(itemsTable)
       .where(eq(itemsTable.id, id)).for("update");
     const activeQuery = tx.select({ id: creatorPlaceMaterializationsTable.id })
       .from(creatorPlaceMaterializationsTable)
@@ -1053,6 +1054,7 @@ router.patch("/admin/items/:id", async (req, res): Promise<void> => {
       .set(fields)
       .where(eq(itemsTable.id, id))
       .returning();
+    if (locked && updated && fields.body !== undefined) await syncDescription(tx, id, locked.body, updated.body);
     if (!updated || !parsed.data.categoryId || currentActor()?.kind !== "owner") return updated;
     // Keep the canonical record move and its Creator attachment atomic. The
     // other proposal attachments remain deliberate additional categories.
@@ -1075,7 +1077,7 @@ router.patch("/admin/items/:id", async (req, res): Promise<void> => {
     return;
   }
   if (prevItem) {
-    await markStaleForChange("item", prevItem, item, item.id);
+    await markStaleForChange("item", { ...prevItem, body: item.body }, item, item.id);
   }
   // The import agent learns from operator corrections of its placements.
   // Only the category move is recorded; learning never blocks the edit.
@@ -1467,7 +1469,8 @@ router.post("/admin/media/reorder", async (req, res): Promise<void> => {
 // ---------- Translations ----------
 
 /**
- * Mark existing translations of changed source fields as STALE — never
+ * Item descriptions are handled in the item transaction by syncDescription.
+ * Mark existing translations of other changed source fields as STALE — never
  * delete them. The admin shows "izvirnik se je spremenil" and keeps the old
  * translation visible; losing an afternoon of translation work because the
  * source moved a comma is the worse failure.

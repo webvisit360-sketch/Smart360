@@ -5,7 +5,7 @@ import test from "node:test";
 import sharp from "sharp";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import {
-  adminSessionsTable, categoriesTable, db, hostImportLessonsTable, itemsTable, mediaTable, sectionsTable,
+  adminSessionsTable, categoriesTable, db, hostImportLessonsTable, itemsTable, mediaTable, sectionsTable, translationsTable as tr,
 } from "@workspace/db";
 import app from "../app";
 import { ensureRowLevelSecurity } from "../lib/rls";
@@ -190,4 +190,65 @@ test("guide command agent stages a plan and executes only confirmed, guide-owned
   }
   // Source guide untouched.
   assert.equal((await db.select().from(mediaTable).where(eq(mediaTable.itemId, item!.id))).length, 1);
+
+  // Both the regular editor and agent use the real HTTP paths, staged plan and database.
+  const record = a.itemIds.welcome;
+  const [one, two] = a.itemIds.contacts;
+  const testIds = [record, one!, two!, b.itemIds.welcome];
+  const getRows = (id:string) => db.select().from(tr).where(eq(tr.recordId,id));
+  const jsonHeaders = {cookie, "content-type":"application/json"};
+  const prepare = async (text:string) => {
+    const form = new FormData(); form.append("text",text);
+    const r = await fetch(`${base(a.tenantId)}/preview`,{method:"POST",headers:{cookie},body:form});
+    assert.equal(r.status,200,await r.clone().text());
+    return await r.json() as {planId:string;operations:{index:number;id:string;languages:string[];clearSl:boolean}[];cost:{usd:number}};
+  };
+  const execute = async (planId:string,operations:number[]) => {
+    const r=await fetch(`${base(a.tenantId)}/confirm`,{method:"POST",headers:jsonHeaders,body:JSON.stringify({planId,operations})});
+    assert.equal(r.status,200);
+    return (await r.json() as {results:{ok:boolean}[]}).results;
+  };
+  const edit = async (body:string|null) => {
+    const r=await fetch(`http://127.0.0.1:${address.port}/api/admin/items/${record}`,{method:"PATCH",headers:jsonHeaders,body:JSON.stringify({body})});
+    assert.equal(r.status,200,await r.clone().text());
+  };
+  const langs=["en","it","de","fr","hr","nl"];
+  try {
+    await db.insert(tr).values(testIds.flatMap(recordId => [...langs.map(lang=>({recordId,model:"item",field:"body",lang,value:"test"})),
+      {recordId,model:"item",field:"body[0]",lang:"de",value:"test"}, {recordId,model:"item",field:"title",lang:"de",value:"Titel"}]));
+    const cmd="Izbriši vse prevode, kjer slovenskega besedila ni več.";
+    const first=await prepare(cmd);
+    assert.equal(first.cost.usd,0);
+    assert.equal(first.operations.length,2);
+    assert.ok(first.operations.every(x=>x.languages.length===6 && !x.clearSl));
+    assert.equal((await getRows(one!)).length,8);
+    await db.update(tr).set({value:"new"}).where(eq(tr.recordId,one!));
+    assert.equal((await execute(first.planId,[first.operations.find(x=>x.id===one)!.index]))[0].ok,false);
+    const second=await prepare(cmd);
+    assert.ok((await execute(second.planId,[second.operations.find(x=>x.id===one)!.index]))[0].ok);
+    assert.equal((await getRows(one!)).length,1);
+    assert.equal((await getRows(two!)).length,8);
+    plan={summary:"",notes:[],operations:[op({op:"clear_body",targetId:a.categoryIds.welcome,languages:["de","it"],excludeIds:[two!]})]};
+    const scoped=await prepare("Izbriši nemške in italijanske opise dobrodošlice razen Bine.");
+    assert.equal(scoped.operations.length,1);
+    assert.ok((await execute(scoped.planId,[0]))[0].ok);
+    assert.equal((await getRows(record)).length,5);
+    assert.equal((await getRows(two!)).length,8);
+    await edit("<p>Posodobitev</p>");
+    assert.ok((await getRows(record)).every(x=>x.stale === (x.field==="body")));
+    await edit("<p>&nbsp;<br></p>");
+    assert.deepEqual((await getRows(record)).map(x=>x.field),["title"]);
+    await edit("Novo besedilo");
+    await db.insert(tr).values({recordId:record,model:"item",field:"body",lang:"de",value:"Text"});
+    plan={summary:"",notes:[],operations:[op({op:"clear_body",targetId:record,languages:["sl",...langs]})]};
+    const all=await prepare("Izbriši besedilo dobrodošlice in prevode.");
+    assert.ok(all.operations[0].clearSl);
+    assert.ok((await execute(all.planId,[0]))[0].ok);
+    assert.equal((await db.select().from(itemsTable).where(eq(itemsTable.id,record)))[0].body,null);
+    assert.deepEqual((await getRows(record)).map(x=>x.field),["title"]);
+    assert.equal((await db.select().from(mediaTable).where(eq(mediaTable.itemId,record))).length,2);
+    assert.equal((await getRows(b.itemIds.welcome)).length,8);
+  } finally {
+    await db.delete(tr).where(inArray(tr.recordId,testIds));
+  }
 });

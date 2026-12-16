@@ -1,3 +1,4 @@
+import { syncDescription } from "./itemBodyTranslations";
 import {
   categoriesTable,
   itemsTable,
@@ -307,6 +308,7 @@ async function upsertSingleton(
     isNull(itemsTable.deletedAt),
   )).orderBy(asc(itemsTable.position)).limit(1).for("update");
   if (existing) {
+    await syncDescription(tx, existing.id, existing.body, updates.body);
     await tx.update(itemsTable).set(updates).where(eq(itemsTable.id, existing.id));
     return existing.id;
   }
@@ -347,6 +349,7 @@ async function replaceContacts(
       deletedAt: null,
     };
     if (existing) {
+      await syncDescription(tx, existing.id, existing.body, values.body);
       await tx.update(itemsTable).set(values).where(eq(itemsTable.id, existing.id));
       retained.push(existing.id);
     } else {
@@ -430,7 +433,7 @@ async function applyCanonicalItems(
   }
   const persistedIds = incomingIds.filter((id) => uuidPattern.test(id) && !createdIds.has(id));
   const owned = persistedIds.length
-    ? await tx.select({ id: itemsTable.id }).from(itemsTable)
+    ? await tx.select({ id: itemsTable.id, body: itemsTable.body }).from(itemsTable)
         .innerJoin(categoriesTable, eq(itemsTable.categoryId, categoriesTable.id))
         .innerJoin(sectionsTable, eq(categoriesTable.sectionId, sectionsTable.id))
         .where(and(
@@ -503,6 +506,7 @@ async function applyCanonicalItems(
       });
       continue;
     }
+    await syncDescription(tx, row.id, owned.find(item => item.id === row.id)!.body, row.body || null);
     await tx.update(itemsTable).set({
       title: row.title || null,
       body: row.body || null,
@@ -616,6 +620,7 @@ export async function applyCanonicalHostOnboardingPatch(
         ...(bodyChanged ? { body: description ? paragraphsToHtml(description) : null } : {}),
       };
       if (existing) {
+        await syncDescription(tx, existing.id, existing.body, values.body);
         await tx.update(itemsTable).set(values).where(eq(itemsTable.id, existing.id));
         kept.push(existing.id);
       } else {
