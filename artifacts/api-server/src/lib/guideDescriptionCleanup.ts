@@ -8,14 +8,42 @@ export type ClearBody = {
   op: "clear_body"; id: string; clearSl: boolean; languages: string[]; fingerprint: string; reviewOnly: boolean;
 };
 
-// A fixed command for existing translations left behind after a source was removed.
-// No model inference, no expansion to other fields or other guides.
+// Only bypass the model for a complete, unqualified guide-wide request.
+// Named scopes, language subsets and exceptions need a scoped plan.
+const original = "slovenskega (?:besedila|opisa|teksta|izvirnika)";
+const missing = [
+  `brez ${original}`,
+  `(?:ni|nimajo)(?: vec| napisanega| vnesenega)? ${original}`,
+  `${original} (?:ni|nimajo)(?: vec)?`,
+  "(?:ni|nimajo)(?: vec)? (?:besedila|opisa|teksta) v slovenscini",
+  "(?:je )?slovenski (?:opis|tekst) (?:je )?prazen",
+  "(?:je )?slovensko besedilo (?:je )?prazno",
+].join("|");
+const missingSource = new RegExp(`^(?:(?:tam )?(?:kjer|ce|ko) |ki |na katerih )?(?:${missing})$`);
+const missingInCommand = new RegExp(`(?:^| )(?:${missing})(?: |$)`);
+
+function guideWideCleanup(command: string) {
+  const text = command.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .trim().replace(/[.!]+$/, "").replace(/[\s,]+/g, " ");
+  const action = /^(?:prosim )?(?:izbrisi|zbrisi|pobrisi|brisi|odstrani|pocisti|izbris|brisanje|odstranitev) /;
+  const translations = /^(?:(?:vse|vseh|vsa) )?(?:(?:tuje|tuja|tujih|tujejezicna|tujejezicnih) (?:besedila|besedil|opise|opisov|tekste|tekstov)|(?:prevode|prevodov)(?: opisov| besedil)?|(?:besedila|opise|tekste) v (?:vseh )?tujih jezikih) /;
+  const scope = /^(?:na (?:vseh )?(?:podstraneh|straneh)|(?:pri|v) (?:vseh )?vnosih|iz (?:vseh )?(?:podstrani|vnosov)) /;
+  if (!action.test(text)) return false;
+  const rest = text.replace(action, "").replace(scope, "");
+  return translations.test(rest) && missingSource.test(rest.replace(translations, "").replace(scope, ""));
+}
+
+/** A scoped model plan must not lose a missing-source condition. */
+export function requiresMissingSource(text: string) {
+  return missingInCommand.test(text);
+}
+
 export function directDescriptionPlan(command: string, tree: GuideTree): ModelPlan | null {
   const rule = /^zapomni si:\s*(kadar naročim brisanje besedila,? mislim tudi vse njegove prevode,? razen če izrecno naročim drugače\.?)$/i.exec(command.trim().replace(/\s+/g, " "));
   if (rule) return {summary: "Pravilo za prihodnje ukaze v vseh vodnikih. Zdaj ne izbrišem ničesar.", notes: [], operations: [{
     op: "remember", rule: rule[1], ref: "", targetId: "", title: "", body: "", parentId: "", parentRef: "", sourceId: "", layout: "", asset: -1, withMedia: false,
   }] };
-  if (!/^izbriši vse prevode,? kjer slovenskega besedila ni več[.!]?$/i.test(command.trim().replace(/\s+/g, " "))) return null;
+  if (!guideWideCleanup(command)) return null;
   return { summary: `»${tree.name}«: prevodi opisov brez slovenskega besedila.`, notes: [], operations: [{
     op: "clear_body", targetId: tree.tenantId, languages: bodyLanguages, orphanOnly: true, excludeIds: [],
     ref: "", title: "", body: "", parentId: "", parentRef: "", sourceId: "", layout: "", asset: -1, withMedia: false, rule: "",

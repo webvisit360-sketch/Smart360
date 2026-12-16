@@ -217,10 +217,18 @@ test("guide command agent stages a plan and executes only confirmed, guide-owned
     await db.insert(tr).values(testIds.flatMap(recordId => [...langs.map(lang=>({recordId,model:"item",field:"body",lang,value:"test"})),
       {recordId,model:"item",field:"body[0]",lang:"de",value:"test"}, {recordId,model:"item",field:"title",lang:"de",value:"Titel"}]));
     const cmd="Izbriši vse prevode, kjer slovenskega besedila ni več.";
-    const first=await prepare(cmd);
+    const first=await prepare("Izbriši vsa tuja besedila, na podstraneh, ki nimajo slovenskega besedila.");
     assert.equal(first.cost.usd,0);
     assert.equal(first.operations.length,2);
     assert.ok(first.operations.every(x=>x.languages.length===6 && !x.clearSl));
+    assert.deepEqual(first.operations.map(x=>x.id).sort(), [one,two].sort());
+    const natural=await prepare("Brisanje vseh tujih besedil na podstraneh, ki nimajo slovenskega besedila");
+    assert.equal(natural.cost.usd,0);
+    assert.deepEqual(natural.operations.map(x=>x.id).sort(), [one,two].sort());
+    // Even a mistaken model proposal must not remove a source or its valid translations.
+    plan={summary:"",notes:[],operations:[op({op:"clear_body",targetId:a.tenantId,languages:["sl","de"],orphanOnly:false,excludeIds:[two!]})]};
+    const limited=await prepare("Izbriši nemške prevode brez slovenskega opisa, razen Bine.");
+    assert.deepEqual(limited.operations.map(x=>[x.id,x.languages,x.clearSl]),[[one,["de"],false]]);
     assert.equal((await getRows(one!)).length,8);
     await db.update(tr).set({value:"new"}).where(eq(tr.recordId,one!));
     assert.equal((await execute(first.planId,[first.operations.find(x=>x.id===one)!.index]))[0].ok,false);
