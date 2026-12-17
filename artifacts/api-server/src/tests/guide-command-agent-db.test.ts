@@ -202,7 +202,7 @@ test("guide command agent stages a plan and executes only confirmed, guide-owned
     if(conversation)form.append("conversation",JSON.stringify(conversation));
     const r = await fetch(`${base(a.tenantId)}/preview`,{method:"POST",headers:{cookie},body:form});
     assert.equal(r.status,200,await r.clone().text());
-    return await r.json() as {planId:string;review?:{changes:number;last:string|null;clean:number;missing:number};report?:{path:string;detail:string}[];operations:{index:number;id:string;languages:string[];clearSl:boolean}[];cost:{usd:number}};
+    return await r.json() as {planId:string;summary:string;review?:{changes:number;last:string|null;clean:number;missing:number};report?:{path:string;detail:string}[];operations:{index:number;id:string;languages:string[];clearSl:boolean}[];cost:{usd:number}};
   };
   const execute = async (planId:string,operations:number[]) => {
     const r=await fetch(`${base(a.tenantId)}/confirm`,{method:"POST",headers:jsonHeaders,body:JSON.stringify({planId,operations})});
@@ -287,7 +287,8 @@ test("guide command agent stages a plan and executes only confirmed, guide-owned
     const dialogue=[{question:'Pri vnosih brez slovenskega opisa ali v celotni sekciji?',answer:'Pri vnosih brez slovenskega opisa.'}];
     const reply=await prepare('Odstrani fotografije.',dialogue);
     assert.deepEqual(JSON.parse(seenUser).conversation,dialogue);
-    assert.equal(JSON.parse(seenUser).command,'Odstrani fotografije.');
+    assert.equal(JSON.parse(seenUser).originalCommand,'Odstrani fotografije.');
+    assert.equal(JSON.parse(seenUser).command,dialogue[0]!.answer);
     assert.ok(reply.operations.some(o=>o.id===record));
     await edit('Nov opis');
     assert.equal((await execute(reply.planId,[reply.operations.find(o=>o.id===record)!.index]))[0].ok,false);
@@ -320,7 +321,17 @@ test("guide command agent stages a plan and executes only confirmed, guide-owned
     assert.equal(clean.cost.usd,0);
     assert.equal(clean.review?.changes,0);
     assert.equal(clean.review?.clean,clean.review?.missing);
-    assert.ok(clean.review?.last);
+    assert.match(clean.review!.last!,/izbrisov v tem ukazu/);
+    const repeated=await prepare("Briši vse tuje prevode v podstraneh, ki nimajo slovenščine.");
+    assert.equal(repeated.cost.usd,0);
+    assert.match(repeated.summary,/Tokrat nisem ničesar izbrisal/);
+    assert.equal(repeated.planId,null);
+    const turns=[{question:repeated.summary,completed:true,answer:"Ali so bili že prej izbrisani?"}];
+    plan={intent:"answer",summary:"Prej sem že brisal prevode.",notes:[],operations:[op({op:"trash_item",targetId:record})]};
+    const answer=await prepare(simple,turns);
+    assert.deepEqual(JSON.parse(seenUser).conversation,turns);
+    assert.equal(answer.planId,null);
+    assert.deepEqual(answer.operations,[]);
     assert.equal((await getRows(b.itemIds.welcome)).length,8);
   } finally {
     await db.delete(tr).where(inArray(tr.recordId,testIds));

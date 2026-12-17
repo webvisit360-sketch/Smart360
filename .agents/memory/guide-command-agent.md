@@ -19,5 +19,5 @@ The operator wants »Ukaz« to understand the intent, not require literal phrase
 **Why:** the operator chains commands, e.g. removing photos precisely where the agent just cleared foreign descriptions. Current empty descriptions cannot prove that action.
 **How to apply:** only follow stable references from confirmed successful changes in that guide, never infer prior targets from titles, inactive drafts or failed plans. Photo removal is a separate explicit instruction.
 
-Keep a direct reply field under the agent's clarification instead of making the operator go back and rewrite the command.
-**Why:** the owner expects short answers to refer to the alternatives just offered. An answer refines a preview, never authorizes execution.
+Keep a direct reply field after every answer, including no-change reports, previews and completed operations. Treat the latest operator message as the current request.
+**Why:** the owner expects short answers to refer to the alternatives just offered. When the original request was presented as the active command, the model repeated the deletion plan instead of explaining the result. Replies never authorize execution.

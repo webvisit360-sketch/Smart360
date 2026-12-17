@@ -12,7 +12,7 @@ export type ClearBody = {
 // Named scopes, language subsets and exceptions need a scoped plan.
 const original = "slovenskega (?:besedila|opisa|teksta|izvirnika)";
 const missing = [
-  "(?:manjka slovenscina|slovenscina manjka|ni slovenscine|manjka slovenski (?:opis|tekst)|manjka slovensko besedilo)",
+  "(?:brez slovenscine|manjka slovenscina|slovenscina manjka|(?:ni|nimajo)(?: vec)? slovenscine|manjka slovenski (?:opis|tekst)|manjka slovensko besedilo)",
   `brez ${original}`,
   `(?:ni|nimajo)(?: vec| napisanega| vnesenega)? ${original}`,
   `${original} (?:ni|nimajo)(?: vec)?`,
@@ -27,8 +27,8 @@ function guideWideCleanup(command: string) {
   const text = command.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .trim().replace(/[.!]+$/, "").replace(/[\s,]+/g, " ");
   const action = /^(?:prosim )?(?:izbrisi|zbrisi|pobrisi|brisi|odstrani|pocisti|izbris|brisanje|odstranitev) /;
-  const translations = /^(?:(?:vse|vseh|vsa) )?(?:(?:(?:tuje|tuja|tujih|tujejezicna|tujejezicnih) )?(?:besedila|besedil|opise|opisov|tekste|tekstov)|(?:prevode|prevodov)(?: opisov| besedil)?|(?:besedila|opise|tekste) v (?:vseh )?tujih jezikih) /;
-  const scope = /^(?:na (?:vseh )?(?:podstraneh|straneh)|(?:pri|v) (?:vseh )?vnosih|iz (?:vseh )?(?:podstrani|vnosov)) /;
+  const translations = /^(?:(?:vse|vseh|vsa) )?(?:(?:(?:tuje|tuja|tujih|tujejezicna|tujejezicnih) )?(?:besedila|besedil|opise|opisov|tekste|tekstov)|(?:(?:tuje|tujih) )?(?:prevode|prevodov)(?: opisov| besedil)?|(?:besedila|opise|tekste) v (?:vseh )?tujih jezikih) /;
+  const scope = /^(?:(?:na|v) (?:vseh )?(?:podstraneh|straneh)|(?:pri|v) (?:vseh )?vnosih|iz (?:vseh )?(?:podstrani|vnosov)) /;
   if (!action.test(text)) return false;
   const rest = text.replace(action, "").replace(scope, "");
   return translations.test(rest) && missingSource.test(rest.replace(translations, "").replace(scope, ""));

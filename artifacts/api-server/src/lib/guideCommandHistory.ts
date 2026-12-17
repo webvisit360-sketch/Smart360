@@ -13,11 +13,19 @@ import type { GuideTree, ModelOp, PreviewOp } from "./guideCommandPlan";
 
 // A legacy audit entry is evidence for time only, never for targeting a later command.
 export async function lastTranslationCleanup(tenantId: string) {
-  const [row] = await db.select({at: log.createdAt}).from(log).where(and(
+  const matching = and(
     eq(log.tenantId, tenantId), eq(log.actorType, "owner"),
-    sql`(${log.operationKey} like 'guidecmd:%:clear_body:%:_%' or (${log.operationKey} is null and ${log.summary} ~ '^Agent · izbris opisa [(](sl, )?(en|de|it|fr|hr|nl)'))`
-  )).orderBy(desc(log.createdAt)).limit(1);
-  return row ? new Intl.DateTimeFormat("sl-SI", {timeZone:"Europe/Ljubljana",dateStyle:"medium",timeStyle:"short"}).format(row.at) : null;
+    sql`(${log.operationKey} ~ '^guidecmd:[^:]+:[0-9]+:clear_body:[^:]+:.+' or (${log.operationKey} is null and ${log.summary} ~ '^Agent · izbris opisa [(](sl, )?(en|de|it|fr|hr|nl)'))`
+  );
+  // Count a precise confirmed batch, or just audit records in the same minute for legacy rows.
+  const batch = sql`case when ${log.operationKey} is null then date_trunc('minute',${log.createdAt})::text else split_part(${log.operationKey},':',2) end`;
+  const [row] = await db.select({at:sql<Date>`max(${log.createdAt})`.mapWith(log.createdAt),
+    count:sql<number>`count(*)`.mapWith(Number), legacy:sql<boolean>`${log.operationKey} is null`})
+    .from(log).where(matching).groupBy(batch,sql`${log.operationKey} is null`)
+    .orderBy(desc(sql`max(${log.createdAt})`)).limit(1);
+  if (!row) return null;
+  const when = new Intl.DateTimeFormat("sl-SI", {timeZone:"Europe/Ljubljana",dateStyle:"medium",timeStyle:"short"}).format(row.at);
+  return `V tem vodniku sem prevode opisov nazadnje brisal ${when}. ${row.legacy ? "Število zabeleženih izbrisov v tej minuti" : "Število izbrisov v tem ukazu"}: ${row.count}.`;
 }
 
 // Store only stable references alongside the existing successful audit event.

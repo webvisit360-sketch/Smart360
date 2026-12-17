@@ -65,21 +65,24 @@ router.post(
   async (req, res): Promise<void> => {
     const tenantId = String(req.params["id"] ?? "");
     const original = typeof req.body?.text === "string" ? req.body.text.trim() : "";
-    let conversation: {question:string;answer:string}[] = [];
+    let conversation: {question:string;answer:string;completed?:boolean}[] = [];
     try {
       conversation = JSON.parse(req.body?.conversation ?? "[]");
       if (!Array.isArray(conversation) || conversation.length > 12 || conversation.some(t =>
         typeof t?.question !== "string" || typeof t.answer !== "string" || !t.answer.trim() || t.question.length > 3000)) throw new Error();
-      conversation = conversation.map(({question,answer})=>({question,answer:answer.trim()}));
+      conversation = conversation.map(({question,answer,completed})=>({question,answer:answer.trim(),...(completed === true ? {completed:true} : {})}));
     } catch {
       res.status(400).json({error:"Pogovor je predolg ali neveljaven. Začnite nov ukaz."}); return;
     }
-    const command = [original,...conversation.map(t=>t.answer)].join("\n");
+    const latest = conversation.at(-1)?.answer ?? original;
+    // Apply validation to the active request and its clarifications, not previously completed requests.
+    const start = conversation.map(turn => turn.completed).lastIndexOf(true);
+    const command = [...(start < 0 ? [original] : []), ...conversation.slice(Math.max(start,0)).map(turn=>turn.answer)].join("\n");
     if (!original) {
       res.status(400).json({ error: "Napišite ukaz." });
       return;
     }
-    if (command.length > COMMAND_MAX_CHARS) {
+    if (original.length > COMMAND_MAX_CHARS || conversation.some(t=>t.answer.length>2000)) {
       res.status(400).json({ error: "Ukaz je predolg." });
       return;
     }
@@ -168,17 +171,18 @@ router.post(
     const history = await commandHistory(tenantId);
     const user = JSON.stringify({
       recentCommands: recentCommands(history),
-      command:original, conversation,
+      originalCommand:original, conversation,
       targetGuide: treeForPrompt(tree),
       allGuides: guides.map((g) => ({ id: g.id, name: g.name })),
       sourceGuides: otherTrees.map((t) => treeForPrompt(t)),
       attachments: usable.map((a) => ({ asset: a.index, name: a.name, kind: a.kind, origin: a.origin })),
       material: material || null,
       lessons,
+      command: latest,
     });
     let result;
     try {
-      const direct = !conversation.length && !assets.length && !material && !skipped.length ? directDescriptionPlan(command, tree) : null;
+      const direct = !assets.length && !material && !skipped.length ? directDescriptionPlan(command, tree) : null;
       result = direct ? { content: direct, inputTokens: 0, outputTokens: 0, costUsd: 0 } : await guideCommandModel({ system: buildCommandSystemPrompt(), user, schema: COMMAND_SCHEMA, images: visuals });
     } catch (error) {
       req.log.error({ err: error }, "guide command model failed");
@@ -191,17 +195,21 @@ router.post(
     }
     const cost = { inputTokens: result.inputTokens, outputTokens: result.outputTokens, usd: result.costUsd };
     const plan = result.content;
+    if (plan.intent === "answer" || (conversation.length && /^(?:ne|prekliči|nič ne briši|ustavi|ne spreminjaj ničesar)[.! ]*$/iu.test(latest))) {
+      res.json({planId:null,summary:plan.intent === "answer" ? plan.summary : "Ničesar nisem spremenil. Prejšnjega predloga ne bom izvedel.",report:[],notes:[],rejected:[],operations:[],read,skipped,cost});
+      return;
+    }
     if (plan.intent === "history") {
-      const translationsOnly=/prevod|tuj.{0,10}jezik/iu.test(command);
+      const translationsOnly=/prevod|tuj.{0,10}jezik/iu.test(latest);
       const report=history.filter(e=>e.today && (!translationsOnly || e.translations)).map(e=>({path:e.time,detail:e.summary}));
-      res.json({planId:null,summary:`»${tree.name}« · ${translationsOnly ? "Današnji izbrisi prevodov" : "Danes potrjeno in izvedeno"}: ${report.length}. Brez sprememb.`,report,notes:[],operations:[],rejected:[],read,skipped,cost});
+      res.json({planId:null,summary:`V vodniku »${tree.name}« sem danes našel toliko zabeleženih ${translationsOnly ? "izbrisov prevodov" : "sprememb agenta"}: ${report.length}. Tokrat nisem ničesar spremenil.`,report,notes:[],operations:[],rejected:[],read,skipped,cost});
       return;
     }
     if (plan.intent === "inspect") {
       const report = plan.operations.length && plan.operations.every(op => op.op === "inspect")
         ? inspectGuide(tree, plan.operations) : null;
       res.json({ planId: null, summary: report
-        ? `»${tree.name}« · Pregled osnutka · Zadetki: ${report.length}. Brez sprememb.`
+        ? `Pregledal sem osnutek vodnika »${tree.name}«. Število ujemajočih se vnosov: ${report.length}. Ničesar nisem spremenil.`
         : "Obseg pregleda ni jasen. Navedite del vodnika, ki ga želite pregledati.",
         report, notes: plan.notes, rejected: [], operations: [], read, skipped, cost });
       return;
@@ -215,7 +223,12 @@ router.post(
     const stats = validated.cleanupStats;
     const review = stats ? {...stats,last:await lastTranslationCleanup(tenantId)} : undefined;
     if (stats) {
-      plan.summary = `»${tree.name}« · ${stats.changes ? "Pregled prevodov brez slovenskega opisa" : stats.skipped ? "Nekatere vnose je treba pregledati ročno." : "Dodatno brisanje ni potrebno."}`;
+      const outcome = stats.changes
+        ? "Našel sem prevode za pregled. Ničesar še nisem izbrisal."
+        : stats.skipped ? "Ničesar nisem izbrisal. Nekatere vnose je treba pregledati ročno."
+        : !stats.missing ? "Ničesar nisem izbrisal, ker ni vnosov brez slovenskega opisa."
+        : "Tokrat nisem ničesar izbrisal. Noben vnos brez slovenskega opisa nima izbranih prevodov.";
+      plan.summary = `»${tree.name}«: ${outcome}`;
       if (!operations.length) {
         res.json({planId:null,summary:plan.summary,report:[],review,notes:[],rejected,operations,read,skipped,cost});return;
       }
@@ -228,7 +241,7 @@ router.post(
       plan.summary = "Pravilo za prihodnje ukaze v vseh vodnikih. Po potrditvi ga lahko odstranite v Izkušnjah. Vsebina se ne spremeni.";
     }
     if (!operations.length) {
-      res.json({ planId: null, summary: result.content.summary, notes: result.content.notes, rejected, operations: [], read, skipped, cost });
+      res.json({ planId: null, summary: rejected.length ? "Ničesar nisem spremenil. Razlog je naveden spodaj." : `${plan.summary} Ničesar nisem spremenil.`, notes: plan.notes, rejected, operations: [], read, skipped, cost });
       return;
     }
     const planId = newPlanId();
