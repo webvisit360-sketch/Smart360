@@ -197,11 +197,12 @@ test("guide command agent stages a plan and executes only confirmed, guide-owned
   const testIds = [record, one!, two!, b.itemIds.welcome];
   const getRows = (id:string) => db.select().from(tr).where(eq(tr.recordId,id));
   const jsonHeaders = {cookie, "content-type":"application/json"};
-  const prepare = async (text:string) => {
+  const prepare = async (text:string,conversation?:{question:string;answer:string}[]) => {
     const form = new FormData(); form.append("text",text);
+    if(conversation)form.append("conversation",JSON.stringify(conversation));
     const r = await fetch(`${base(a.tenantId)}/preview`,{method:"POST",headers:{cookie},body:form});
     assert.equal(r.status,200,await r.clone().text());
-    return await r.json() as {planId:string;report?:{path:string;detail:string}[];operations:{index:number;id:string;languages:string[];clearSl:boolean}[];cost:{usd:number}};
+    return await r.json() as {planId:string;review?:{changes:number;last:string|null;clean:number;missing:number};report?:{path:string;detail:string}[];operations:{index:number;id:string;languages:string[];clearSl:boolean}[];cost:{usd:number}};
   };
   const execute = async (planId:string,operations:number[]) => {
     const r=await fetch(`${base(a.tenantId)}/confirm`,{method:"POST",headers:jsonHeaders,body:JSON.stringify({planId,operations})});
@@ -238,6 +239,11 @@ test("guide command agent stages a plan and executes only confirmed, guide-owned
     const memorise=await prepare("Zapomni si: Ko govorim o brisanju besedila, mislim le vsebino.");
     assert.equal(memorise.operations.length,1);
     assert.equal(memorise.cost.usd,0);
+    const simple="Briši besedila na podstraneh, kjer manjka slovenščina.";
+    const straightforward=await prepare(simple);
+    assert.equal(straightforward.cost.usd,0);
+    assert.deepEqual(straightforward.operations.map(x=>x.id).sort(),[one,two].sort());
+    assert.equal(straightforward.review?.changes,2);
     const cmd="Izbriši vse prevode, kjer slovenskega besedila ni več.";
     const first=await prepare("Izbriši vsa tuja besedila, na podstraneh, ki nimajo slovenskega besedila.");
     assert.equal(first.cost.usd,0);
@@ -277,6 +283,15 @@ test("guide command agent stages a plan and executes only confirmed, guide-owned
     assert.equal((await db.select().from(itemsTable).where(eq(itemsTable.id,record)))[0].body,null);
     assert.deepEqual((await getRows(record)).map(x=>x.field),["title"]);
     assert.equal((await db.select().from(mediaTable).where(eq(mediaTable.itemId,record))).length,2);
+    plan={intent:'remove_photos',summary:'',notes:[],operations:[op({op:'remove_photos',targetId:a.tenantId,sourceId:'direct',check:'no_sl'})]};
+    const dialogue=[{question:'Pri vnosih brez slovenskega opisa ali v celotni sekciji?',answer:'Pri vnosih brez slovenskega opisa.'}];
+    const reply=await prepare('Odstrani fotografije.',dialogue);
+    assert.deepEqual(JSON.parse(seenUser).conversation,dialogue);
+    assert.equal(JSON.parse(seenUser).command,'Odstrani fotografije.');
+    assert.ok(reply.operations.some(o=>o.id===record));
+    await edit('Nov opis');
+    assert.equal((await execute(reply.planId,[reply.operations.find(o=>o.id===record)!.index]))[0].ok,false);
+    await edit(null);
     plan={intent:'history',summary:'',notes:[],operations:[]};
     const day=await prepare('Kaj si delal danes?');
     assert.equal(day.planId,null);
@@ -298,6 +313,14 @@ test("guide command agent stages a plan and executes only confirmed, guide-owned
     assert.ok(backup?.deletedAt);
     assert.equal(backup?.isVisible,false);
     assert.equal((await db.select().from(mediaTable).where(eq(mediaTable.itemId,b.itemIds.welcome))).length,2);
+    const finalCleanup=await prepare(simple);
+    assert.ok((await execute(finalCleanup.planId,finalCleanup.operations.map(o=>o.index))).every(r=>r.ok));
+    const clean=await prepare(simple);
+    assert.equal(clean.planId,null);
+    assert.equal(clean.cost.usd,0);
+    assert.equal(clean.review?.changes,0);
+    assert.equal(clean.review?.clean,clean.review?.missing);
+    assert.ok(clean.review?.last);
     assert.equal((await getRows(b.itemIds.welcome)).length,8);
   } finally {
     await db.delete(tr).where(inArray(tr.recordId,testIds));

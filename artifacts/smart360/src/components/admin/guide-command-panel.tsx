@@ -31,6 +31,7 @@ type Line = { what: string; where?: string; reason?: string };
 type Preview = {
   planId: string | null;
   summary: string;
+  review?: {scanned:number;missing:number;clean:number;changes:number;skipped:number;last:string|null};
   report?: { path: string; detail: string }[] | null;
   notes: string[];
   rejected: string[];
@@ -53,6 +54,8 @@ function previewError(status: number): string {
 export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [text, setText] = useState("");
+  const [reply, setReply] = useState("");
+  const [turns, setTurns] = useState<{question:string;answer:string}[]>([]);
   const [urls, setUrls] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
@@ -64,7 +67,7 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
   const fileInput = useRef<HTMLInputElement>(null);
 
   const reset = () => {
-    setText(""); setUrls(""); setFiles([]); setError(null); setPreview(null); setSelected(new Set()); setResults(null);
+    setReply(""); setTurns([]); setText(""); setUrls(""); setFiles([]); setError(null); setPreview(null); setSelected(new Set()); setResults(null);
   };
 
   const submit = async () => {
@@ -73,12 +76,20 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
     try {
       const body = new FormData();
       body.append("text", text);
+      const conversation = preview && reply.trim() ? [...turns, {
+        question: [preview.summary, ...preview.notes, ...preview.rejected].join("\n").slice(0, 3000),
+        answer: reply.trim(),
+      }] : [];
+      if (conversation.length) body.append("conversation", JSON.stringify(conversation));
       if (urls.trim()) body.append("urls", urls);
       files.forEach((file) => body.append("files", file, file.name));
       const res = await fetch(`/api/admin/tenants/${tenantId}/agent/command/preview`, { method: "POST", body, credentials: "include" });
-      if (!res.ok) { setError(previewError(res.status)); return; }
+      if (!res.ok) {
+        const reason = res.status === 400 ? await res.json().catch(()=>null) : null;
+        setError(reason?.error || previewError(res.status)); return;
+      }
       const next = await res.json() as Preview;
-      setPreview(next);
+      setTurns(conversation); setReply(""); setPreview(next);
       setSelected(new Set(next.operations.filter(op => !op.reviewOnly).map((op) => op.index)));
     } catch {
       setError("Povezava ni uspela. Poskusite znova.");
@@ -152,7 +163,19 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
 
   if (preview) {
     return <div className="space-y-3" data-testid="command-preview">
-      <p className="text-sm text-[#121A14] break-words">{preview.summary}</p>
+      {turns.length > 0 && <details className="text-sm break-words">
+        <summary className="cursor-pointer text-[#157347] font-medium">Pogovor ({turns.length})</summary>
+        <p className="mt-2"><strong>Vi:</strong> {text}</p>
+        {turns.map((turn,i)=><div key={i} className="mt-2"><p className="whitespace-pre-line"><strong>Agent:</strong> {turn.question}</p><p><strong>Vi:</strong> {turn.answer}</p></div>)}
+      </details>}
+      <p aria-live="polite" className="text-sm text-[#121A14] break-words">{preview.summary}</p>
+      {preview.review && <div className="rounded-xl bg-[#F4F6F2] p-3 text-sm space-y-2">
+        {[["Pregledani vnosi",preview.review.scanned],["Brez slovenskega opisa",preview.review.missing],
+          ["Že brez izbranih prevodov",preview.review.clean],["Za spremembo",preview.review.changes],
+          ...(preview.review.skipped ? [["Preskočeni",preview.review.skipped]] : [])].map(([label,count]) =>
+            <div key={label} className="flex justify-between gap-3"><span>{label}</span><strong>{count}</strong></div>)}
+        {preview.review.last && <p className="text-xs leading-5 text-[#66716A]">Zadnji zabeleženi izbris prevodov opisov v tem vodniku: {preview.review.last}.</p>}
+      </div>}
       {photos > 0 && <p className="text-sm font-semibold" aria-live="polite">Fotografije za odstranitev: {photos} · Izbrani vnosi: {effective.size}</p>}
       {descriptions && <div className="space-y-1 text-sm">
         <p aria-live="polite" className="font-semibold">{totals}</p>
@@ -171,7 +194,7 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
           <strong>{row.path}</strong><p className="mt-1 text-xs leading-5 text-[#66716A]">{row.detail}</p>
         </li>)}
       </ul> : preview.operations.length === 0
-        ? <p className="text-sm text-[#66716A]">Agent ni predlagal nobene spremembe. Ukaz dopolnite in ga pošljite znova.</p>
+        ? null
         : <ul className="space-y-1.5 text-sm" aria-label="Predlagane spremembe">
           {preview.operations.map((op) => {
             const blocked = selected.has(op.index) && !effective.has(op.index);
@@ -195,11 +218,20 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
           {preview.skipped.map((row, i) => <li key={`s${i}`} className="break-words">Preskočeno: {row.what} — {row.reason}</li>)}
         </ul>
       </details>}
-      <p className="text-xs text-[#66716A]">Strošek: {preview.cost.usd === null ? "ni sporočen" : `${preview.cost.usd.toFixed(4)} USD`}</p>
+      <p className="text-xs text-[#66716A]">Strošek: {preview.cost.usd === 0 && !preview.cost.inputTokens ? "0 USD (brez klica AI)" : preview.cost.usd === null ? "ni sporočen" : `${preview.cost.usd.toFixed(4)} USD`}</p>
+      {(!preview.planId && !preview.report || preview.notes.some(n=>n.includes("?"))) && <form className="space-y-2" onSubmit={e=>{e.preventDefault();if(reply.trim()&&!busy) void submit();}}>
+        <label className="block text-sm font-semibold">Odgovori agentu
+          <textarea data-testid="command-reply" disabled={busy} value={reply} onChange={e=>setReply(e.target.value)} placeholder="Napišite odgovor ali dodatno pojasnilo …" rows={3} maxLength={2000}
+            className="mt-2 block w-full resize-y rounded-[10px] border border-[#CCD5CD] bg-white p-3 text-sm font-normal focus:outline-none focus:ring-2 focus:ring-[#157347]/30" />
+        </label>
+        <div className="flex justify-end"><Button type="submit" data-testid="send-command-reply" data-help="Pošlje pojasnilo skupaj s prvotnim ukazom in prilogami. Ne potrdi izvedbe." disabled={busy || !reply.trim()}>
+          {busy ? <Loader2 className="w-4 h-4 mr-2 animate-spin"/> : <Send className="w-4 h-4 mr-2"/>}{busy ? "Pošiljam …" : "Pošlji odgovor"}
+        </Button></div>
+      </form>}
       {errorBox}
       <div className="flex justify-end gap-2">
-        <Button variant="outline" disabled={busy} onClick={() => { setPreview(null); setError(null); }} data-help="Nazaj na ukaz; nič se ne spremeni.">Nazaj</Button>
-        {!preview.report && <Button disabled={busy || !preview.planId || effective.size === 0} onClick={() => setConfirming(true)} data-testid="button-command-execute"
+        <Button variant="outline" disabled={busy} onClick={() => { setPreview(null); setError(null); setReply(""); setTurns([]); }} data-help="Nazaj na ukaz; nič se ne spremeni.">Nazaj</Button>
+        {preview.planId && <Button disabled={busy || !!reply.trim() || effective.size === 0} onClick={() => setConfirming(true)} data-testid="button-command-execute"
           data-help="Izvede označene spremembe v osnutku vodnika. Pred izvedbo še enkrat vpraša za potrditev.">
           {busy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Izvedi izbrane ({effective.size})
         </Button>}

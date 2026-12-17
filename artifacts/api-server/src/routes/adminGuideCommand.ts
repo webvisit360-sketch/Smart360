@@ -1,4 +1,4 @@
-import {commandHistory,recentCommands,previewPhotos} from "../lib/guideCommandHistory";
+import {lastTranslationCleanup,commandHistory,recentCommands,previewPhotos} from "../lib/guideCommandHistory";
 import { inspectGuide } from "../lib/guideCommandInventory";
 import { directDescriptionPlan } from "../lib/guideDescriptionCleanup";
 import { Router, type IRouter } from "express";
@@ -64,8 +64,18 @@ router.post(
   },
   async (req, res): Promise<void> => {
     const tenantId = String(req.params["id"] ?? "");
-    const command = typeof req.body?.text === "string" ? req.body.text.trim() : "";
-    if (!command) {
+    const original = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+    let conversation: {question:string;answer:string}[] = [];
+    try {
+      conversation = JSON.parse(req.body?.conversation ?? "[]");
+      if (!Array.isArray(conversation) || conversation.length > 12 || conversation.some(t =>
+        typeof t?.question !== "string" || typeof t.answer !== "string" || !t.answer.trim() || t.question.length > 3000)) throw new Error();
+      conversation = conversation.map(({question,answer})=>({question,answer:answer.trim()}));
+    } catch {
+      res.status(400).json({error:"Pogovor je predolg ali neveljaven. Začnite nov ukaz."}); return;
+    }
+    const command = [original,...conversation.map(t=>t.answer)].join("\n");
+    if (!original) {
       res.status(400).json({ error: "Napišite ukaz." });
       return;
     }
@@ -158,7 +168,7 @@ router.post(
     const history = await commandHistory(tenantId);
     const user = JSON.stringify({
       recentCommands: recentCommands(history),
-      command,
+      command:original, conversation,
       targetGuide: treeForPrompt(tree),
       allGuides: guides.map((g) => ({ id: g.id, name: g.name })),
       sourceGuides: otherTrees.map((t) => treeForPrompt(t)),
@@ -168,7 +178,7 @@ router.post(
     });
     let result;
     try {
-      const direct = !assets.length && !material && !skipped.length ? directDescriptionPlan(command, tree) : null;
+      const direct = !conversation.length && !assets.length && !material && !skipped.length ? directDescriptionPlan(command, tree) : null;
       result = direct ? { content: direct, inputTokens: 0, outputTokens: 0, costUsd: 0 } : await guideCommandModel({ system: buildCommandSystemPrompt(), user, schema: COMMAND_SCHEMA, images: visuals });
     } catch (error) {
       req.log.error({ err: error }, "guide command model failed");
@@ -198,10 +208,18 @@ router.post(
     }
     const photos = plan.intent === "remove_photos";
     if(photos) plan.summary="Odstranitev vseh fotografij iz označenih galerij. Videi, besedila in vnosi ostanejo. Fotografije lahko iz koša obnovite kot ločen skrit vnos.";
-    const { operations, rejected } = photos ? await previewPhotos(tree,history,plan.operations,command) : await validateModelPlan({
+    const validated: Awaited<ReturnType<typeof validateModelPlan>> = photos ? await previewPhotos(tree,history,plan.operations,command) : await validateModelPlan({
       tree, command, plan, assets: usable.map(({ index, name, kind, origin }) => ({ index, name, kind, origin })),
     });
-    if (operations.some(op => op.op === "clear_body")) {
+    const {operations,rejected} = validated;
+    const stats = validated.cleanupStats;
+    const review = stats ? {...stats,last:await lastTranslationCleanup(tenantId)} : undefined;
+    if (stats) {
+      plan.summary = `»${tree.name}« · ${stats.changes ? "Pregled prevodov brez slovenskega opisa" : stats.skipped ? "Nekatere vnose je treba pregledati ročno." : "Dodatno brisanje ni potrebno."}`;
+      if (!operations.length) {
+        res.json({planId:null,summary:plan.summary,report:[],review,notes:[],rejected,operations,read,skipped,cost});return;
+      }
+    } else if (operations.some(op => op.op === "clear_body")) {
       const scope = plan.intent === "orphan_cleanup" || plan.operations.some(op => op.orphanOnly)
         ? "Samo prevodi brez slovenskega opisa. Izvora prevodov ne ugotavljam." : "Brisanje opisov.";
       plan.summary = `»${tree.name}« – ${scope} Naslovi, fotografije, videi, cene in podstrani ostanejo.`;
@@ -233,7 +251,7 @@ router.post(
     for (const asset of usable) if (!used.has(asset.index)) {
       skipped.push({ what: asset.name, reason: "Agent ni našel, kam spada; navedite v ukazu." });
     }
-    res.json({ planId, summary: result.content.summary, notes: result.content.notes, rejected, operations, read, skipped, cost });
+    res.json({ planId, review, summary: result.content.summary, notes: result.content.notes, rejected, operations, read, skipped, cost });
   },
 );
 

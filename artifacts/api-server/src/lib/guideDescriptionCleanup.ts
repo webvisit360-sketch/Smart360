@@ -12,6 +12,7 @@ export type ClearBody = {
 // Named scopes, language subsets and exceptions need a scoped plan.
 const original = "slovenskega (?:besedila|opisa|teksta|izvirnika)";
 const missing = [
+  "(?:manjka slovenscina|slovenscina manjka|ni slovenscine|manjka slovenski (?:opis|tekst)|manjka slovensko besedilo)",
   `brez ${original}`,
   `(?:ni|nimajo)(?: vec| napisanega| vnesenega)? ${original}`,
   `${original} (?:ni|nimajo)(?: vec)?`,
@@ -26,7 +27,7 @@ function guideWideCleanup(command: string) {
   const text = command.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .trim().replace(/[.!]+$/, "").replace(/[\s,]+/g, " ");
   const action = /^(?:prosim )?(?:izbrisi|zbrisi|pobrisi|brisi|odstrani|pocisti|izbris|brisanje|odstranitev) /;
-  const translations = /^(?:(?:vse|vseh|vsa) )?(?:(?:tuje|tuja|tujih|tujejezicna|tujejezicnih) (?:besedila|besedil|opise|opisov|tekste|tekstov)|(?:prevode|prevodov)(?: opisov| besedil)?|(?:besedila|opise|tekste) v (?:vseh )?tujih jezikih) /;
+  const translations = /^(?:(?:vse|vseh|vsa) )?(?:(?:(?:tuje|tuja|tujih|tujejezicna|tujejezicnih) )?(?:besedila|besedil|opise|opisov|tekste|tekstov)|(?:prevode|prevodov)(?: opisov| besedil)?|(?:besedila|opise|tekste) v (?:vseh )?tujih jezikih) /;
   const scope = /^(?:na (?:vseh )?(?:podstraneh|straneh)|(?:pri|v) (?:vseh )?vnosih|iz (?:vseh )?(?:podstrani|vnosov)) /;
   if (!action.test(text)) return false;
   const rest = text.replace(action, "").replace(scope, "");
@@ -72,18 +73,20 @@ export async function previewDescriptions(tree: GuideTree, requests: ModelOp[]) 
     group.push(row);
     grouped.set(row.recordId, group);
   }
+  const scanned = new Set<string>();
   const targets = new Map<string, Set<string>>();
   for (const request of requests) {
     const scope = request.targetId;
     const langs = request.languages ?? [];
     const except = request.excludeIds ?? [];
     const within = items.filter(x => scope === tree.tenantId || [x.sectionId,x.categoryId,x.id].includes(scope));
-    if (!within.length || !langs.length || langs.some(l => !["sl",...bodyLanguages].includes(l)) ||
+    if ((!within.length && scope !== tree.tenantId) || !langs.length || langs.some(l => !["sl",...bodyLanguages].includes(l)) ||
       (request.orphanOnly && langs.includes("sl")) || except.some(id => !within.some(x => [x.sectionId,x.categoryId,x.id].includes(id)))) {
       return {operations: [], rejected: ["Obseg, izjeme ali jeziki niso nedvoumni. Navedite podstran in jezike znova."]};
     }
     for (const x of within) {
       if (except.some(id => [x.sectionId,x.categoryId,x.id].includes(id))) continue;
+      scanned.add(x.id);
       if (request.orphanOnly && !emptyDescription(x.body)) continue;
       targets.set(x.id, new Set([...(targets.get(x.id) ?? []), ...langs]));
     }
@@ -105,6 +108,12 @@ export async function previewDescriptions(tree: GuideTree, requests: ModelOp[]) 
     operations.push({ op: "clear_body", reviewOnly, id: x.id, languages, clearSl, fingerprint: fingerprint(x,rows),
       index: operations.length, label: path, detail: `Izbriši opis: ${names}${emptyDescription(x.body) ? " · slovenski opis je prazen" : ""}${reviewOnly ? " · samo starejši odstavki, preverite pred izbiro" : ""}`,
       danger: true, dependsOn: [] });
+  }
+  if (requests.length && requests.every(r=>r.orphanOnly)) {
+    return {operations, rejected, cleanupStats: {
+      scanned: scanned.size, missing: targets.size, clean: targets.size - operations.length - rejected.length,
+      changes: operations.length, skipped: rejected.length,
+    }};
   }
   if (!operations.length && !rejected.length) rejected.push("Ni opisov ali prevodov, ki bi ustrezali ukazu.");
   return {operations,rejected};

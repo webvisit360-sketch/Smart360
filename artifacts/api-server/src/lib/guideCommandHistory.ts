@@ -1,3 +1,4 @@
+import { emptyDescription } from "./itemBodyTranslations";
 import { createHash } from "node:crypto";
 import { and, eq, desc, sql, isNull, inArray, asc } from "drizzle-orm";
 import {
@@ -9,6 +10,15 @@ import {
   sectionsTable as sections,
 } from "@workspace/db";
 import type { GuideTree, ModelOp, PreviewOp } from "./guideCommandPlan";
+
+// A legacy audit entry is evidence for time only, never for targeting a later command.
+export async function lastTranslationCleanup(tenantId: string) {
+  const [row] = await db.select({at: log.createdAt}).from(log).where(and(
+    eq(log.tenantId, tenantId), eq(log.actorType, "owner"),
+    sql`(${log.operationKey} like 'guidecmd:%:clear_body:%:_%' or (${log.operationKey} is null and ${log.summary} ~ '^Agent · izbris opisa [(](sl, )?(en|de|it|fr|hr|nl)'))`
+  )).orderBy(desc(log.createdAt)).limit(1);
+  return row ? new Intl.DateTimeFormat("sl-SI", {timeZone:"Europe/Ljubljana",dateStyle:"medium",timeStyle:"short"}).format(row.at) : null;
+}
 
 // Store only stable references alongside the existing successful audit event.
 export function eventKey(plan: string, op: PreviewOp, target: string) {
@@ -90,6 +100,7 @@ export type RemovePhotos = {
   categoryId: string;
   fingerprint: string;
   count: number;
+  noSl?: boolean;
 };
 function fingerprint(rows: unknown) {
   return createHash("sha256").update(JSON.stringify(rows)).digest("hex");
@@ -117,9 +128,11 @@ export async function previewPhotos(
     /\bne\s+(?:bri|zbri|izbri|odstran)/iu.test(command)
   )
     return fail("Navedite, iz katerih vnosov želite odstraniti fotografije.");
+  const noSl = req.check === "no_sl";
+  if (req.check && !["all", "no_sl"].includes(req.check)) return fail("Pogoj za odstranitev fotografij ni podprt.");
   let source = req.sourceId;
   const prior =
-    /maloprej|prej|pravkar|prejšen|prejš|\bist(?:ih|em|e|i|a)\b|tam\b|danes|nazadnje|ravnokar|zadnji|kjer.*(?:bris|odstran)/iu.test(
+    /maloprej|prej|pravkar|prejšen|prejš|\bist(?:ih|em|e|i|a)\b|\btam\b(?![, ]+kjer)|danes|nazadnje|ravnokar|zadnji|kjer.*(?:bris|odstran)/iu.test(
       command,
     );
   if (prior && /jezik|prevod|tuj|anglešk|nemšk/iu.test(command))
@@ -133,7 +146,7 @@ export async function previewPhotos(
       source,
     ) ||
     (prior && source === "direct") ||
-    (source === "direct" &&
+    (source === "direct" && !noSl &&
       req.targetId === tree.tenantId &&
       !/celotn|vsem vodniku|celem|povsod|vseh (?:vnos|podstran)/iu.test(
         command,
@@ -162,7 +175,7 @@ export async function previewPhotos(
         c.items.map((i) => ({
           ids: [tree.tenantId, s.id, c.id, i.id],
           categoryId: c.id,
-          id: i.id,
+          id: i.id, sl: i.sl,
           path: [s.title, c.label, i.title].join(" → "),
         })),
       ),
@@ -175,11 +188,11 @@ export async function previewPhotos(
     return fail("Obseg ali izjema ni jasna.");
   const entries = scoped.filter(
     (x) =>
-      (source === "direct" || targets.has(x.id)) &&
+      (!noSl || !x.sl) && (source === "direct" || targets.has(x.id)) &&
       !req.excludeIds?.some((id) => x.ids.includes(id)),
   );
   if (!entries.length)
-    return fail("Prejšnji poseg ne vsebuje aktivnih vnosov v izbranem obsegu.");
+    return fail(noSl ? "V izbranem obsegu ni ustreznih vnosov brez slovenskega opisa." : "Prejšnji poseg ne vsebuje aktivnih vnosov v izbranem obsegu.");
   const rows = await db
     .select()
     .from(media)
@@ -200,7 +213,7 @@ export async function previewPhotos(
       op: "remove_photos",
       id: x.id,
       categoryId: x.categoryId,
-      count: photos.length,
+      count: photos.length, noSl,
       fingerprint: fingerprint(photos),
       index: operations.length,
       danger: true,
@@ -208,6 +221,7 @@ export async function previewPhotos(
       label: x.path,
       detail:
         `V koš: vse fotografije galerije (${photos.length})` +
+        (noSl ? " · brez slovenskega opisa" : "") +
         (source === "direct"
           ? ""
           : ` · poseg ${selected.find((e) => e.id === x.id)!.time}`),
@@ -221,7 +235,7 @@ export async function previewPhotos(
 export async function trashPhotos(tenantId: string, op: RemovePhotos) {
   return db.transaction(async (tx) => {
     const [item] = await tx
-      .select({ title: items.title })
+      .select({ title: items.title, body: items.body })
       .from(items)
       .innerJoin(categories, eq(items.categoryId, categories.id))
       .innerJoin(sections, eq(categories.sectionId, sections.id))
@@ -236,7 +250,7 @@ export async function trashPhotos(tenantId: string, op: RemovePhotos) {
         ),
       )
       .for("update");
-    if (!item) return false;
+    if (!item || (op.noSl && !emptyDescription(item.body))) return false;
     const photos = await tx
       .select()
       .from(media)
