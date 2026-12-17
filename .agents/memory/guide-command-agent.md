@@ -17,7 +17,10 @@ The operator wants »Ukaz« to understand the intent, not require literal phrase
 
 »Ukaz« should remember what it did at least today, separately from global vocabulary lessons.
 **Why:** the operator chains commands, e.g. removing photos precisely where the agent just cleared foreign descriptions. Current empty descriptions cannot prove that action.
-**How to apply:** only follow stable references from confirmed successful changes in that guide, never infer prior targets from titles, inactive drafts or failed plans. Photo removal is a separate explicit instruction.
+**How to apply:** only follow stable references from confirmed successful changes in that guide, never infer prior targets from titles, inactive drafts or failed plans. For legacy records without stable IDs the owner needs a way to continue: offer only unique full-path matches for manual selection; never preselect these or substitute every empty description.
 
 Keep a direct reply field after every answer, including no-change reports, previews and completed operations. Treat the latest operator message as the current request.
 **Why:** the owner expects short answers to refer to the alternatives just offered. When the original request was presented as the active command, the model repeated the deletion plan instead of explaining the result. Replies never authorize execution.
+
+The operator wants explicit instructions to remove images, videos and item titles together or separately without debating an unambiguous scope.
+**Why:** offering only photographs when the other fields were explicitly requested failed the intended workflow. Keep the operator preview and confirmation, and do not remove an entire item to clear fields.

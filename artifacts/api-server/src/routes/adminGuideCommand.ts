@@ -215,11 +215,12 @@ router.post(
       return;
     }
     const photos = plan.intent === "remove_photos";
-    if(photos) plan.summary="Odstranitev vseh fotografij iz označenih galerij. Videi, besedila in vnosi ostanejo. Fotografije lahko iz koša obnovite kot ločen skrit vnos.";
+    if(photos) plan.summary="Po potrditvi bom v koš premaknil samo navedena polja označenih vnosov. Vnosi in opisi ostanejo. Obnova ustvari ločen skrit vnos.";
     const validated: Awaited<ReturnType<typeof validateModelPlan>> = photos ? await previewPhotos(tree,history,plan.operations,command) : await validateModelPlan({
       tree, command, plan, assets: usable.map(({ index, name, kind, origin }) => ({ index, name, kind, origin })),
     });
     const {operations,rejected} = validated;
+    if (photos && operations.some(op=>op.op==="remove_photos" && op.reviewOnly)) plan.summary="Stari dnevnik vsebuje le poti, ne povezav do vnosov. Označite ujemanja za premik navedenih polj v koš. Vnosi in opisi ostanejo.";
     const stats = validated.cleanupStats;
     const review = stats ? {...stats,last:await lastTranslationCleanup(tenantId)} : undefined;
     if (stats) {

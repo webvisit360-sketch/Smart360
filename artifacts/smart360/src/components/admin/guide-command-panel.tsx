@@ -23,6 +23,9 @@ type Operation = {
   danger: boolean;
   languages?: string[];
   count?: number;
+  videos?: number;
+  titles?: number;
+  titleTranslations?: number;
   clearSl?: boolean;
   reviewOnly?: boolean;
   dependsOn: number[];
@@ -123,7 +126,9 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
   })();
   const deletions = (preview?.operations ?? []).filter((op) => op.danger && effective.has(op.index)).length;
 
-  const photos = preview?.operations.filter(op=>op.op === "remove_photos" && effective.has(op.index)).reduce((n,op)=>n+(op.count ?? 0),0) ?? 0;
+  const removals = preview?.operations.filter(op=>op.op === "remove_photos" && effective.has(op.index)) ?? [];
+  const sum = (key: "count" | "videos" | "titles" | "titleTranslations") => removals.reduce((n,op)=>n+(op[key] ?? 0),0);
+  const removed = `Slike: ${sum("count")} · Videi: ${sum("videos")} · Naslovi: ${sum("titles")} · Prevodi naslovov: ${sum("titleTranslations")}`;
   const descriptions = preview?.operations.some(op => op.op === "clear_body");
   const chosen = preview?.operations.filter(op => op.op === "clear_body" && effective.has(op.index)) ?? [];
   const totals = `Vnosi: ${chosen.length} · Slovenski opisi: ${chosen.filter(op => op.clearSl).length} · Prevodi: ${chosen.reduce((sum, op) => sum + (op.languages?.length ?? 0), 0)}`;
@@ -183,7 +188,7 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
       <ul className="space-y-1.5 text-sm">
         {results.map((row) => <li key={row.index} className="flex items-start gap-2 rounded-[8px] border px-3 py-2" style={{ borderColor: row.ok ? "#E8EBE6" : WARN }}>
           {row.ok ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-[#157347]" /> : <XCircle className="w-4 h-4 mt-0.5 shrink-0" style={{ color: WARN }} />}
-          <span className="min-w-0 break-words">{row.label}{(photos > 0 || descriptions) && <span className="block text-xs">{preview?.operations.find(op => op.index === row.index)?.detail}</span>}{row.message && <span className="block text-xs text-[#66716A]">{row.message}</span>}</span>
+          <span className="min-w-0 break-words">{row.label}{(removals.length > 0 || descriptions) && <span className="block text-xs">{preview?.operations.find(op => op.index === row.index)?.detail}</span>}{row.message && <span className="block text-xs text-[#66716A]">{row.message}</span>}</span>
         </li>)}
       </ul>
       {composer}
@@ -206,7 +211,10 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
             <div key={label} className="flex justify-between gap-3"><span>{label}</span><strong>{count}</strong></div>)}
         {preview.review.last && <p className="text-xs leading-5 text-[#66716A]">{preview.review.last}</p>}
       </div>}
-      {photos > 0 && <p className="text-sm font-semibold" aria-live="polite">Fotografije za odstranitev: {photos} · Izbrani vnosi: {effective.size}</p>}
+      {preview.operations.some(op=>op.op==="remove_photos") && <div className="rounded-xl bg-[#F4F6F2] p-3 text-sm" aria-live="polite">
+        <p className="font-semibold">V koš · Izbrani vnosi: {removals.length}</p>
+        <p className="mt-1">{removed}</p>
+      </div>}
       {descriptions && <div className="space-y-1 text-sm">
         <p aria-live="polite" className="font-semibold">{totals}</p>
         {preview.operations.some(op => op.reviewOnly) && <p>Vnosi samo s starejšimi odstavki na začetku niso označeni. Preglejte jih posebej.</p>}
@@ -265,7 +273,7 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
             <AlertDialogDescription className="space-y-2 text-left">
               <span className="block">Spremembe se zapišejo v osnutek vodnika. Gostje jih vidijo šele po objavi.</span>
               {descriptions && <span className="block font-semibold">{preview.summary}<br />{totals}<br />Izbranih besedil ni mogoče obnoviti iz koša.</span>}
-              {photos > 0 && <span className="block font-semibold">Fotografije v koš: {photos}. Obnova ustvari ločen skrit vnos. Videi ostanejo v galeriji.</span>}
+              {removals.length > 0 && <span className="block font-semibold">{removed}. Vnosi in opisi ostanejo. Obnova ustvari ločen skrit vnos.</span>}
               {!descriptions && deletions > 0 && <span className="block font-semibold" style={{ color: WARN }}>Izbrisani elementi gredo v koš in jih lahko obnovite 30 dni.</span>}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -312,7 +320,7 @@ export function GuideCommandPanel({ tenantId, onClose }: { tenantId: string; onC
           className="rounded-full p-1 hover:bg-white" data-help="Odstrani to prilogo iz ukaza.">×</button>
       </li>)}
     </ul>}
-    <p className="text-xs text-[#66716A]">Vprašate lahko »Kaj si danes naredil?« ali »Kje manjkajo fotografije?« ali naročite »Kjer sem odstranil slovenski opis, odstrani še prevode«. Agent pozna potrjene posege zadnjih 24 ur v tem vodniku. Primer: »Kjer si prej izbrisal prevode, odstrani še fotografije.« Po želji omejite brisanje na določene vnose ali jezike. Brez omejitve se predlagajo vsi jeziki. Agent lahko ustvari ali izbriše podstrani, kategorije in vnose, uredi naslov in besedilo vnosa, doda priložene fotografije in videe ter kopira vnose, kategorije in fotografije iz drugih vodnikov (vodnik imenujte v ukazu). Iz PDF-ja vzame besedilo in fotografije; PDF kot datoteka ne gre v vodnik. Najprej pokaže načrt, spremembe izvede šele po vaši dvojni potrditvi. Pravilo za prihodnje delo mu povejte z »Zapomni si: …«.</p>
+    <p className="text-xs text-[#66716A]">Vprašate lahko »Kaj si danes naredil?« ali »Kje manjkajo fotografije?« ali naročite »Kjer sem odstranil slovenski opis, odstrani še prevode«. Agent pozna potrjene posege zadnjih 24 ur v tem vodniku. Primer: »Kjer si prej izbrisal prevode, odstrani še slike, videe in naslove.« Naslov vnosa se premakne v koš skupaj s prevodi naslova. Po želji omejite brisanje na določene vnose ali jezike. Brez omejitve se predlagajo vsi jeziki. Agent lahko ustvari ali izbriše podstrani, kategorije in vnose, uredi naslov in besedilo vnosa, doda priložene fotografije in videe ter kopira vnose, kategorije in fotografije iz drugih vodnikov (vodnik imenujte v ukazu). Iz PDF-ja vzame besedilo in fotografije; PDF kot datoteka ne gre v vodnik. Najprej pokaže načrt, spremembe izvede šele po vaši dvojni potrditvi. Pravilo za prihodnje delo mu povejte z »Zapomni si: …«.</p>
     {errorBox}
     <div className="flex justify-end">
       <Button onClick={() => void submit()} disabled={busy || !text.trim()} data-testid="button-command-preview"

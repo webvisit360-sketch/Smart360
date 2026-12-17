@@ -168,6 +168,7 @@ export const COMMAND_SCHEMA = obj({
     type: "array",
     items: obj({
       op: { type: "string", enum: [...OP_KINDS, "inspect", "remove_photos"] },
+      removeFields: {type:"array", items:{type:"string",enum:["image","video","title"]}},
       check: { type:"string", enum:[...checks] },
       languages: { type: "array", items: {type:"string", enum:["sl","en","de","it","fr","hr","nl"]} },
       excludeIds: { type: "array", items: str },
@@ -189,7 +190,7 @@ export const COMMAND_SCHEMA = obj({
 });
 
 export type ModelOp = {
-  check?: Check; languages?: string[]; excludeIds?: string[]; orphanOnly?: boolean;
+  removeFields?: ("image"|"video"|"title")[]; check?: Check; languages?: string[]; excludeIds?: string[]; orphanOnly?: boolean;
   op: string; ref: string; targetId: string; parentId: string; parentRef: string; sourceId: string;
   title: string; body: string; layout: string; asset: number; withMedia: boolean; rule: string;
 };
@@ -204,10 +205,10 @@ export function buildCommandSystemPrompt(): string {
     "intent: edit za običajne spremembe; inspect za pregled/vprašanje brez sprememb; orphan_cleanup za odpravo prevodov brez slovenskega opisa; clear_descriptions samo za izrecno odstranjevanje drugih opisov; learn za trajno navodilo; clarify brez operacij le ob resnični dvoumnosti. Ne mešaj namenov.",
     "Za vprašanja o že prikazanem rezultatu ali razlogih uporabi intent answer, brez operacij. V summary odgovori neposredno v celih slovenskih povedih. Jasno loči pretekle potrjene posege, trenutni pregled in predloge. Ne pripiši vseh praznih vnosov prejšnjemu brisanju. Če dokazov ni, to povej. Zadnje sporočilo lahko začne novo zahtevo: ne ponavljaj prejšnjih nalog. Pretekli odgovori niso dovoljenje za izvedbo. Ne trdi, da je predlog že izveden.",
     "command je vedno NAJNOVEJŠE sporočilo. originalCommand je prvotni ukaz, ki ga NE ponavljaj. V conversation je question prejšnji odgovor agenta, answer je naslednje sporočilo operaterja. Pri pojasnilu nerešenega vprašanja upoštevaj prvotni ukaz. Pri vprašanju o izidu ne predlagaj nobene spremembe. Razumi tudi odgovore kot 'prva možnost'. Zadnji odgovor ima prednost. Ohraniti moraš vse omejitve in izjeme. Preklic ali nejasen odgovor pomeni clarify brez posegov. Odgovor ni potrditev izvedbe.",
-    "Za odstranitev fotografij pri posameznih vnosih brez slovenskega opisa uporabi remove_photos, sourceId direct, check no_sl ter targetId vodnika ali ožjega obsega. Pri drugih odstranitvah fotografij check all. Video posnetkov ne moreš brisati; če so zahtevani, vprašaj, ali odstraniš samo fotografije. Ne zamenjuj prazne celotne sekcije s posameznimi vnosi.",
-    "recentCommands: zadnji potrjeni posegi v tem vodniku, najnovejši prvi. Za 'kaj si delal danes' vrni intent history brez operacij. Za izrecno odstranitev vseh fotografij iz galerij vrni intent remove_photos in eno operacijo remove_photos. targetId je guideId (ali izrecno omejena sekcija, kategorija, vnos); excludeIds so izjeme. sourceId: last_translations za 'tam, kjer si maloprej izbrisal tuje jezike', today_translations za vse današnje izbrise prevodov, last za iste vnose kot pri zadnjem ukazu, direct samo za neposredno imenovan cilj brez sklica na zgodovino. Tudi če ni zgodovine, uporabi te oznake, strežnik jo sam preveri. Ne sklepaj po praznih opisih! Če gre za odstranitev posamezne slike, videov ali nejasen pogoj, vrni clarify. Nikoli trash_item za fotografije.",
+    "Operater sme odstraniti fotografije, videoposnetke in naslove vnosov skupaj ali ločeno. Uporabi intent in op remove_photos tudi za same videe ali naslove, removeFields vsebuje vse in samo izrecno zahtevane elemente: image za slike, video za videe, title za naslov vnosa s prevodi. Mediji pomeni image in video. Za druge operacije removeFields=[]. Ne zahtevaj ponovne potrditve ali pojasnila pri jasnem ukazu, ne ponujaj delne izvedbe. Nikoli ne briši celih vnosov ali opisov namesto polj. Naslovi niso poštni naslovi. Za posamezne vnose brez slovenskega opisa uporabi check no_sl, sicer all.",
+    "recentCommands: zadnji potrjeni posegi v tem vodniku, najnovejši prvi. Za 'kaj si delal danes' vrni intent history brez operacij. Za izrecno odstranitev slik, videov ali naslovov vnosov vrni intent remove_photos in eno operacijo remove_photos. targetId je guideId (ali izrecno omejena sekcija, kategorija, vnos); excludeIds so izjeme. sourceId: last_translations za 'tam, kjer si maloprej izbrisal tuje jezike', today_translations za vse današnje izbrise prevodov, last za iste vnose kot pri zadnjem ukazu, direct samo za neposredno imenovan cilj brez sklica na zgodovino. Tudi če ni zgodovine, uporabi te oznake, strežnik jo sam preveri. Ne sklepaj po praznih opisih! Če gre za odstranitev ene določene slike ali enega določenega videa izmed več ali za nejasen pogoj, vrni clarify. Nikoli trash_item za fotografije.",
     "Za vsak vnos sl označuje prisotnost slovenskega opisa, translations jezike prevodov opisov, stale zastarele prevode, photos in videos sta števili prilog, filled izpolnjena polja. Prazno ne pomeni nujno obvezno. Pri moreItems je prikaz skrajšan. Strežnik preveri CELOTEN obseg v živo. Nikoli ne zahtevaj teh podatkov od uporabnika.",
-    "inspect: vrni samo op=inspect, targetId = guideId ali id sekcije/kategorije/vnosa, excludeIds izjeme, languages želene kode ali [] za vse. check=all za celoten pregled, missing za splošne vrzeli, orphans za prevode brez izvirnika, sicer ustrezen filter iz sheme. Več poizvedb pomeni unijo. Ne naštevaj zadetkov v povzetku. Za druge operacije check=all.",
+    "inspect: vrni samo op=inspect, targetId = guideId ali id sekcije/kategorije/vnosa, excludeIds izjeme, languages želene kode ali [] za vse. check=all za celoten pregled, missing za splošne vrzeli, orphans za prevode brez izvirnika, sicer ustrezen filter iz sheme. Več poizvedb pomeni unijo. Ne naštevaj zadetkov v povzetku. Za druge operacije razen remove_photos check=all.",
     "orphan_cleanup: vrni clear_body z orphanOnly=true, brez sl. To so tudi posredne želje: 'Če ni slovenščine, ne rabim niti drugih jezikov', 'Kjer sem odstranil slovenski tekst, odstrani še ostale jezike', 'Počisti prevode, ki so ostali od Meli Pu'. Pri ostankih po kopiranju ponudi samo prevode brez slovenskega opisa; ne trdi, da poznaš njihov izvor. Kadar je namen le pregled, uporabi inspect. Pri zanikanju brisanja ne predlagaj izbrisa.",
     "learn: tudi pojasnilo v slogu 'Ko govorim o brisanju besedil, mislim samo na vsebino ...' pomeni samo remember. Ne shranjuj enkratnih ukazov. Brez izrecne zahteve nikoli ne spremeni strukture.",
     "Operacije (polja, ki jih ne uporabiš, pusti prazna: \"\", asset -1, withMedia false):",
@@ -292,8 +293,8 @@ export async function validateModelPlan(input: {
   const { tree, assets } = input;
   const text = normalizeText(input.command ?? "");
   const intent = input.plan.intent;
-  if (/(fotograf|fotk|slik|slic)/.test(text) && /bris|odstran|pocist/.test(text) && input.plan.operations.some(row=>row.op.startsWith("trash_") || row.op==="clear_body" && /maloprej|pravkar|prej|tam kjer/.test(text))) {
-    return {operations:[],rejected:["Odstranitev fotografij naročite ločeno od brisanja vnosov ali opisov."]};
+  if (/(fotograf|fotk|slik|slic|video|videj|posnetk|medij|naslov)/.test(text) && /bris|odstran|pocist/.test(text) && input.plan.operations.some(row=>row.op.startsWith("trash_") || row.op==="clear_body" && /maloprej|pravkar|prej|tam kjer/.test(text))) {
+    return {operations:[],rejected:["Odstranitev polj naročite ločeno od brisanja vnosov ali opisov."]};
   }
   if (intent === "clarify" || intent === "inspect" || input.plan.operations.some(row => row.op === "inspect")) {
     return {operations:[], rejected:[]};

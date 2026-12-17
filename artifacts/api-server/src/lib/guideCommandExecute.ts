@@ -191,8 +191,8 @@ export async function executePlan(input: {
       logChange({tenantId:plan.tenantId,action,entity,summary:`Agent · ${summary}`.slice(0,200),operationKey:eventKey(input.planId,op,target)});
     switch (op.op) {
       case "remove_photos": {
-        if (!await trashPhotos(plan.tenantId,op)) throw new OpError("Vnos ali fotografije so se po predogledu spremenili. Pripravite nov načrt.");
-        await audit("delete","media-upload",`fotografije v košu (${op.count}) · ${op.label}`);
+        if (!await trashPhotos(plan.tenantId,op)) throw new OpError("Vnos ali izbrana polja so se po predogledu spremenili. Pripravite nov načrt.");
+        await audit("delete","media-upload",`v koš: ${op.detail} · ${op.label}`);
         return;
       }
       case "create_section": {
